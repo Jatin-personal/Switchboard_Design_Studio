@@ -20,6 +20,7 @@ from .engine import documents as DOC
 from .engine import drawings as DR
 from .engine import dxf_export as DXF
 from .engine import extraction as EX
+from .engine import knowledge as K
 from .engine import view as V
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent  # backend/
@@ -256,7 +257,11 @@ def create_project(name, requirement, files):
         project["meta"]["id"] = pid
         project["meta"]["template"] = "generic"
         project["model"]["id"] = pid
+        project["feedback"] = []
         normalize(project)
+        applied = _apply_learned_answers(project)
+        if applied:
+            project["meta"]["learnedAnswers"] = applied
         save(project)
         _write_raw(f"{pid}.baseline.json", json.dumps(project, indent=1, ensure_ascii=False))
         return project
@@ -373,6 +378,45 @@ def _coerce_answer(q, value):
     return text[:400]
 
 
+def _apply_learned_answers(project):
+    """Pre-answer matching open questions from studio memory (learned house answers).
+
+    Every carried-forward answer is recorded with its source project and engineer,
+    stays editable, and the design basis still has to be confirmed by the engineer.
+    """
+    try:
+        mem = K.load()
+    except Exception:
+        return []
+    applied = []
+    for q in project.get("questions", []):
+        if q.get("status") not in ("open", None) or q.get("answer") not in (None, ""):
+            continue
+        hit = K.match_answer(mem, q)
+        if not hit:
+            continue
+        val, ent = hit["value"], hit["entry"]
+        qid = q["id"]
+        src = f"{ent.get('projectName') or ent.get('projectId') or 'earlier project'} — {ent.get('engineer') or 'Engineer'}"
+        project.setdefault("answers", {})[qid] = {
+            "value": val, "by": f"Studio memory ({ent.get('engineer') or 'Engineer'})", "at": now_iso(),
+            "note": "Carried forward from an earlier engineer answer — review and change if this project differs.",
+            "learned": True,
+            "learnedFrom": {"projectId": ent.get("projectId"), "projectName": ent.get("projectName"),
+                            "engineer": ent.get("engineer"), "at": ent.get("at"), "value": ent.get("value")},
+        }
+        _apply_answer_to_model(project, q, val)
+        q["status"] = "resolved"
+        q["answer"] = val
+        q["learned"] = True
+        q["learnedFrom"] = src
+        applied.append(qid)
+    if applied:
+        _audit(project, "Switchboard Design Studio", "memory", f"{len(applied)} question(s) pre-answered from studio memory",
+               f"Learned from earlier engineer answers: {', '.join(applied)}. Each answer shows its source, stays editable and does not confirm the design basis.")
+    return applied
+
+
 def answer_question(pid, qid, value, by="Engineer", note="", model_touched=True):
     with _LOCK:
         project = get_project(pid)
@@ -394,6 +438,11 @@ def answer_question(pid, qid, value, by="Engineer", note="", model_touched=True)
             if model_touched:
                 _invalidate_signoff(project, f"Answer changed after sign-off ({qid}).")
         save(project)
+        # remember the engineer's answer for later projects (studio memory)
+        try:
+            K.remember_answer(project, q, val, project["answers"][qid]["by"])
+        except Exception:
+            pass
         return project
 
 
@@ -401,15 +450,74 @@ def clear_answer(pid, qid):
     with _LOCK:
         project = get_project(pid)
         existed = qid in project["answers"]
+        prev = dict(project["answers"].get(qid) or {})
         project["answers"].pop(qid, None)
         q = next((x for x in project["questions"] if x["id"] == qid), None)
         if q:
             q["status"] = "open"; q["answer"] = None
+            q.pop("learned", None); q.pop("learnedFrom", None)
         if existed:
             _audit(project, "User", "answer", f"{qid} answer cleared", "")
             _invalidate_signoff(project, f"Answer cleared after sign-off ({qid}).")
         save(project)
+        # a cleared answer must not be carried forward any more
+        try:
+            if q:
+                K.forget_answer(key=q.get("key"), value=prev.get("value"))
+        except Exception:
+            pass
         return project
+
+
+# ---------------------------------------------------------------------------
+# Review feedback & studio memory
+# ---------------------------------------------------------------------------
+def record_feedback(pid, payload, by=None):
+    """Record an engineer's review comment on this project and in studio memory."""
+    with _LOCK:
+        project = get_project(pid)
+        note = re.sub(r"\s+", " ", str((payload or {}).get("note") or "").strip())[:600]
+        if not note:
+            raise ValueError("Write a short review comment first.")
+        scope = str((payload or {}).get("scope") or "drawing").strip().lower()[:40] or "drawing"
+        target = str((payload or {}).get("target") or "").strip()[:80]
+        engineer = str(by or (payload or {}).get("engineer") or "Engineer").strip()[:60] or "Engineer"
+        severity = str((payload or {}).get("severity") or "major").strip().lower()
+        severity = severity if severity in ("minor", "major") else "major"
+        fb = project.setdefault("feedback", [])
+        item = {"id": f"F{len(fb) + 1:02d}", "scope": scope, "target": target, "note": note, "by": engineer,
+                "severity": severity, "at": now_iso(), "status": "open"}
+        fb.append(item)
+        _audit(project, engineer, "feedback", f"Review comment on {scope}{(' ' + target) if target else ''}: {note[:80]}",
+               "Recorded in the project and in studio memory; the next generation reads the applied lessons.")
+        save(project)
+    try:
+        mem_entry = K.add_feedback(project, scope, target, note, engineer, severity)
+        item["memoryId"] = mem_entry.get("id")
+        item["recurrence"] = mem_entry.get("count", 1)
+        with _LOCK:
+            save(project)
+    except Exception:
+        pass
+    return project, item
+
+
+def memory_snapshot():
+    mem = K.load()
+    return {"summary": K.summary(mem), "answers": mem.get("answers", []), "feedback": mem.get("feedback", []),
+            "lessons": mem.get("lessons", []), "updatedAt": mem.get("updatedAt")}
+
+
+def update_feedback_status(entry_id, status):
+    entry = K.set_feedback_status(entry_id, status)
+    return entry
+
+
+def forget_memory_answer(entry_id):
+    hit = K.forget_answer(entry_id=entry_id)
+    if not hit:
+        raise KeyError(f"Memory answer {entry_id} not found")
+    return memory_snapshot()
 
 
 # ---------------------------------------------------------------------------

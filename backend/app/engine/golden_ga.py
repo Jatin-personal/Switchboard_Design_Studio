@@ -42,11 +42,12 @@ def ga_pages(project):
     panels = project["model"]["panels"]
     ids = [p["id"] for p in panels]
     conf = G.series_conf("ga")
-    if G.is_golden(project):
+    if G.is_pcc2(project):
         pages = [[pid for pid in pg if pid in ids] for pg in conf.get("pages", [])]
         covered = {pid for pg in pages for pid in pg}
-        if pages and covered == set(ids):
+        if pages and all(pages) and covered == set(ids):
             return pages
+    # generic: split the board into front-view sheets of ~4700 mm (1:1.9 scale fits the A3 frame)
     out, cur, w = [], [], 0
     for p in panels:
         if cur and w + p["widthMm"] > 4700:
@@ -72,7 +73,8 @@ def render(project, view, sheet_no):
     sh = sheets(project)
     sheet_no = max(1, min(len(sh), int(sheet_no or 1)))
     ctx = G.meta_ctx(project, "ga", sheet_no, len(sh))
-    ctx.update({"work": conf.get("work", ""), "details": conf.get("details", ""), "item": conf.get("item", "")})
+    item, work = G.sheet_meta_vals(project, conf)
+    ctx.update({"work": work, "details": conf.get("details", ""), "item": item})
     if sheet_no == 1:
         ctx["descr"] = "INDEX"
         body = G.index_body(G.INDEX_LETTERS_GA)
@@ -87,7 +89,7 @@ def render(project, view, sheet_no):
 # ---------------------------------------------------------------------------
 def _plan_groups(project, page_ids, conf):
     panels = G.panel_map(project)
-    if G.is_golden(project):
+    if G.is_pcc2(project):
         groups = []
         for grp in conf.get("planGroups", []):
             keep = [pid for pid in grp if pid in page_ids]
@@ -262,7 +264,8 @@ def _front_page(project, view, page_ids, sheet_no, total, conf):
             out.append(f'<text x="{cx + 3:.1f}" y="{cy:.1f}" font-size="8.4" fill="{D.INK}" font-family="{D.FONT}" '
                        f'letter-spacing="2.2" text-anchor="middle" transform="rotate(90 {cx:.1f} {cy:.1f})">VERTICAL  CABLE  DROPPER</text>')
         # module scale: one tick every 80 mm (1M) down the left edge of the panel
-        if pid in ("7F", "8F", "9F"):
+        # (golden sample prints it on the narrow 7F/8F/9F columns; other boards get it on every panel)
+        if pid in ("7F", "8F", "9F") or not G.is_pcc2(project):
             mm = DEV_HI_MM
             while mm >= DEV_LO_MM - 0.1:
                 out.append(L(px0, Y(mm), px0 + 8.2, Y(mm), 0.55))
@@ -511,6 +514,8 @@ def _plan_block(out, bl, br, top):
 # Right column: feeder table, notes, bottom cable entry, legend
 # ---------------------------------------------------------------------------
 def _fmt_bus(config):
+    if not str(config or "").strip() or "TBC" in str(config).upper():
+        return "TBC"
     nums = re.findall(r"\d+", str(config or ""))
     if len(nums) >= 4:
         return "X".join(nums[:4])
@@ -523,6 +528,8 @@ def _material_short(material):
         return "CU"
     if "ALUM" in m:
         return "AL"
+    if not m.strip() or "TBC" in m:
+        return "TBC"
     return (m[:2] or "-")
 
 

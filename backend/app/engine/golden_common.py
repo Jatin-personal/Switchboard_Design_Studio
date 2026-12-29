@@ -22,14 +22,45 @@ def series_conf(key):
     return standard()["series"][key]
 
 
+def sheet_meta_vals(project, conf):
+    """Title-block item / work for standard sheets.
+
+    The Item 110 data set reproduces the sample title block verbatim. Other
+    projects show their own model item (or a dash) and the board type from the
+    model so a generated sheet never claims the sample's item number.
+    """
+    if is_pcc2(project):
+        return conf.get("item", ""), conf.get("work", "")
+    meta = project.get("meta", {})
+    item = str(meta.get("item") or "—")
+    if item in ("", "—"):
+        item = str(meta.get("instructionItem") or "—")
+    ctype = ((project.get("model") or {}).get("construction") or {}).get("type") or ""
+    work = ctype if ctype and "provisional" not in ctype.lower() else "—"
+    return item, work
+
+
 def today_ddmmyy():
     return datetime.now().strftime("%d.%m.%y")
 
 
-def is_golden(project):
-    """True when the project was built from the Item 110 golden sample data set."""
+def is_pcc2(project):
+    """True for the Item 110 data-set project whose sheets match the golden sample page-for-page."""
     meta = project.get("meta", {})
     return meta.get("id") == "pcc2" or meta.get("template") == "pcc2"
+
+
+def is_golden(project):
+    """True when the project model is drawn with the ST031 standard drawing engine.
+
+    The engine applies to every project that has a panel / feeder model: the
+    Item 110 data set reproduces the golden sample page-for-page, and any other
+    project (including newly uploaded requirements) is laid out with the same
+    sheet set, furniture, symbol library and internal component rules,
+    computing its own pages, widths and schedules from its model.
+    """
+    m = (project or {}).get("model") or {}
+    return bool(m.get("panels"))
 
 
 def _rev_digit(project):
@@ -178,20 +209,25 @@ def location_tag(f):
     return str(f.get("id") or f.get("tag") or "")
 
 
+def _rating_a(f):
+    r = (f or {}).get("ratingA")
+    return f"{_fmt_num(r)}A" if r is not None else "TBC"
+
+
 def feeder_type_label(f):
-    """GA feeder-table rating text, e.g. '1600A ACB O/G', '2kVA(415/240)V Control Trafo'."""
+    """GA feeder-table rating text, e.g. '1600A ACB O/G', '2kVA(415/240)V Control Trafo' (TBC when unknown)."""
     t = (f or {}).get("type")
     if t == "ACB":
-        return f"{_fmt_num(f.get('ratingA'))}A ACB {'I/C' if f.get('isIncomer') else 'O/G'}"
+        return f"{_rating_a(f)} ACB {'I/C' if f.get('isIncomer') else 'O/G'}"
     if t == "MCCB":
-        return f"{_fmt_num(f.get('ratingA'))}A MCCB O/G"
+        return f"{_rating_a(f)} MCCB O/G"
     if t == "MPCB":
-        return f"{_fmt_num(f.get('ratingA'))}A MPCB"
+        return f"{_rating_a(f)} MPCB"
     if t == "CT":
         return f"{_fmt_num(f.get('ratingKva'))}kVA({short_ratio(f)})V Control Trafo"
     if is_empty(f):
         return "EMPTY-1"
-    return f"{_fmt_num(f.get('ratingA'))}A {(t or 'FEEDER').upper()}"
+    return f"{_rating_a(f)} {(t or 'FEEDER').upper()}"
 
 
 def module_size(f):

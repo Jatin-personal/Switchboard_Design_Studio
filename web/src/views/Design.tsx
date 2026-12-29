@@ -20,6 +20,10 @@ export function Design({ data, act, go }: { data: FullPayload; act: Act; go: (s:
   const [tab, setTab] = useState<Tab>('emulator')
   const [sel, setSel] = useState<Record<string, number>>({ ga: 2, dl: 4, np: 1, nplist: 1, sld: 1 })
   const [panelId, setPanelId] = useState('1F')
+  const [note, setNote] = useState('')
+  const [severity, setSeverity] = useState<'major' | 'minor'>('major')
+  const [fbBusy, setFbBusy] = useState(false)
+  const feedback = project.feedback || []
   const stamp = `${project.meta.revision}:${project.meta.updatedAt}`
   const groups = (drawingGroups && drawingGroups.length ? drawingGroups : null) || [{ series: 'sld', seriesLabel: 'SLD', seriesName: 'Single line diagram', sheets: drawings || [] }]
   const golden = groups.length > 1 && groups.some((g: any) => g.series === 'ga')
@@ -41,6 +45,18 @@ export function Design({ data, act, go }: { data: FullPayload; act: Act; go: (s:
   })
 
   const curPanel = panels.find((p: any) => p.id === panelId)
+
+  const target = tab === 'emulator' ? '3d-emulator' : tab === 'np' ? `np-${sel.np || 1}` : `${tab}-${sel[tab] || 1}`
+  const sendFeedback = async () => {
+    if (!note.trim()) return
+    setFbBusy(true)
+    const ok = await act(
+      () => api.feedback(pid, { scope: tab === 'emulator' ? 'general' : 'drawing', target, note: note.trim(), engineer: localStorage.getItem('sds_engineer') || 'Design Engineer', severity }),
+      'Review comment recorded — studio memory updated',
+    )
+    setFbBusy(false)
+    if (ok) setNote('')
+  }
 
   /** sheet viewer for a golden series group */
   const GroupViewer = ({ seriesKey, caption }: { seriesKey: string; caption: string }) => {
@@ -199,6 +215,40 @@ export function Design({ data, act, go }: { data: FullPayload; act: Act; go: (s:
           )}
         </div>
       )}
+
+      <div className="card card-pad" style={{ marginTop: 18 }}>
+        <div className="row wrap" style={{ gap: 10, alignItems: 'baseline' }}>
+          <b>Review comment</b>
+          <span className="small muted">Tell the studio what to improve on this sheet or output. Comments are kept with the project and counted in studio memory, so the next iteration applies them.</span>
+        </div>
+        <div className="row wrap" style={{ gap: 8, marginTop: 10 }}>
+          <input
+            className="input"
+            style={{ flex: 1, minWidth: 260 }}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !fbBusy) sendFeedback() }}
+            placeholder={`e.g. on ${target}: show the cable gland plate on the GA floor plan`}
+            disabled={fbBusy}
+          />
+          <select className="input" style={{ width: 110 }} value={severity} onChange={(e) => setSeverity(e.target.value === 'minor' ? 'minor' : 'major')} disabled={fbBusy}>
+            <option value="major">Major</option>
+            <option value="minor">Minor</option>
+          </select>
+          <button className="btn primary" disabled={fbBusy || !note.trim()} onClick={sendFeedback}>{fbBusy ? 'Recording…' : 'Record comment'}</button>
+        </div>
+        {feedback.length > 0 && (
+          <div style={{ marginTop: 12, display: 'grid', gap: 6 }}>
+            {feedback.slice().reverse().slice(0, 6).map((f: any) => (
+              <div key={f.id} className="small">
+                <span className="mono tiny muted">{f.id} · {String(f.at || '').slice(0, 10)} · {f.scope}{f.target ? ' ' + f.target : ''}{f.recurrence > 1 ? ` · seen ${f.recurrence}×` : ''}</span>{' '}
+                <span>{f.note}</span> <span className="muted">— {f.by}</span>
+              </div>
+            ))}
+            {feedback.length > 6 && <div className="tiny muted">+ {feedback.length - 6} earlier comment(s)</div>}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

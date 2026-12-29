@@ -30,12 +30,15 @@ def _door(project, f):
     pid = f.get("panelId") or f.get("id", "")[:2]
     p = {x["id"]: x for x in project["model"]["panels"]}.get(pid, {})
     dt = (p.get("doorType") or "").split("/")[0].strip()
-    if f.get("door"):
-        dt = f["door"]
     conf = project.get("drawingStandard", {}).get("doors") or {}
     if not conf:
         from . import golden_common as G
         conf = G.standard().get("doors", {})
+    # a feeder door code overrides the panel door only when it is a known door type
+    # (new projects carry door "TBC" until the door schedule is confirmed)
+    fd = str(f.get("door") or "").strip()
+    if fd and fd in conf:
+        dt = fd
     return conf.get(dt, conf.get("D1", {})), dt
 
 

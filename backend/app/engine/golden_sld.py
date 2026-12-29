@@ -41,15 +41,45 @@ TABLES = {
 TABLE_ROWS = ["NO.", "TYPE", "RATING", "DIAGRAM", "SIZE(SQ.MM)", "DESCRIPTION"]
 
 
-def sheets(project):
+XS_BY_COUNT = {1: [377.0], 2: [376.0, 1010.0], 3: [347.0, 790.0, 1196.0], 4: [378.0, 716.0, 1045.0, 1375.0]}
+PAGE_NAMES = ["Incomer, 2F1, 2F2", "3F1, 3F2, 4F1, 5F1", "6F1, 6F2, 7F2, 7F3", "8F2, 8F3, 9F2, 9F3", "9F4"]
+
+
+def feeder_pages(project):
+    """Feeder split across SLD sheets.
+
+    Returns (pages, golden). The Item 110 data set uses the sample page split
+    (exact golden geometry per sheet). Any other project is paged adaptively:
+    the first sheet carries up to 3 feeders (the incomer takes the wide metering
+    cluster), following sheets carry up to 4.
+    """
     conf = G.series_conf("sld")
+    live = G.live_feeders(project)
+    tags = [G.location_tag(f) for f in live]
+    if G.is_pcc2(project):
+        pages = [[t for t in pg if t in tags] for pg in (conf.get("pages") or [])]
+        if pages and all(pages) and [t for pg in pages for t in pg] == tags:
+            return pages, True
+    pages, cur = [], []
+    limit = 3 if (live and live[0].get("isIncomer")) else 4
+    for t in tags:
+        cur.append(t)
+        if len(cur) >= limit:
+            pages.append(cur)
+            cur = []
+            limit = 4
+    if cur:
+        pages.append(cur)
+    return (pages or [[]]), False
+
+
+def sheets(project):
     out = [{"n": 1, "kind": "index", "title": "Index — summary of amendments"},
            {"n": 2, "kind": "legend", "title": "Legend sheet for single line diagram"}]
-    pages = conf.get("pages") or []
-    names = ["Incomer, 2F1, 2F2", "3F1, 3F2, 4F1, 5F1", "6F1, 6F2, 7F2, 7F3", "8F2, 8F3, 9F2, 9F3", "9F4"]
+    pages, golden = feeder_pages(project)
     for i, pg in enumerate(pages):
-        out.append({"n": 3 + i, "kind": "feeders", "title": "Single line diagram — " + (names[i] if i < len(names) else ", ".join(pg)),
-                    "feeders": pg})
+        title = ("Single line diagram — " + (PAGE_NAMES[i] if i < len(PAGE_NAMES) else ", ".join(pg))) if golden else ("Single line diagram — " + (", ".join(pg) or "no feeders"))
+        out.append({"n": 3 + i, "kind": "feeders", "title": title, "feeders": pg})
     return out
 
 
@@ -58,8 +88,8 @@ def render(project, view, sheet_no):
     shs = sheets(project)
     sheet_no = max(1, min(len(shs), int(sheet_no or 1)))
     ctx = G.meta_ctx(project, "sld", sheet_no, len(shs), conf)
-    ctx.update({"work": conf.get("work", ""), "details": conf.get("details", "SINGLE LINE DIAGRAM"),
-                "item": conf.get("item", "")})
+    item, work = G.sheet_meta_vals(project, conf)
+    ctx.update({"work": work, "details": conf.get("details", "SINGLE LINE DIAGRAM"), "item": item})
     if sheet_no == 1:
         ctx["descr"] = "INDEX"
         body = G.index_body(G.INDEX_LETTERS_GA)
@@ -67,8 +97,9 @@ def render(project, view, sheet_no):
     if sheet_no == 2:
         body = _legend_page(conf)
         return wrap_svg(D.A3_W, D.A3_H, a3_sheet(ctx, body), "SLD legend sheet")
-    page_ids = conf["pages"][sheet_no - 3]
-    body = _feeder_page(project, sheet_no, page_ids)
+    pages, golden = feeder_pages(project)
+    page_ids = pages[sheet_no - 3]
+    body = _feeder_page(project, sheet_no, page_ids, golden, len(pages))
     return wrap_svg(D.A3_W, D.A3_H, a3_sheet(ctx, body), f"Single line diagram sheet {sheet_no}")
 
 
@@ -310,20 +341,27 @@ def _full_cluster(x, f):
     return "".join(o)
 
 
-def _draw_drop(o, x, f, bus_y, sheet_no):
+def _rating_label(f):
+    r = f.get("ratingA")
+    if r is None:
+        return "TBC"
+    return f"{int(r)}A"
+
+
+def _draw_drop(o, x, f, bus_y, full_cluster=False):
     is_trafo = (f.get("type") == "CT")
     o.append(_drop_line(x, bus_y, 587.0, arrow=not is_trafo))
     o.append(_bus_tap(x, bus_y))
     if f.get("type") == "ACB":
-        b = SY.breaker_acb(x, 220.0, label="Q10", rating=f"{int(f.get('ratingA') or 0)}A", tag="3WT", motor=True)
+        b = SY.breaker_acb(x, 220.0, label="Q10", rating=_rating_label(f), tag="3WT", motor=True)
         o.append(b["svg"])
     elif f.get("type") == "MCCB":
-        b = SY.breaker_mccb(x, 220.0, label="Q10", rating=f"{int(f.get('ratingA') or 0)}A", tag="3VJ")
+        b = SY.breaker_mccb(x, 220.0, label="Q10", rating=_rating_label(f), tag="3VJ")
         o.append(b["svg"])
     if is_trafo:
         _draw_trafo(o, x, f)
         return
-    if sheet_no == 3 and x == XS[3][0]:
+    if full_cluster:
         o.append(_full_cluster(x, f))
     else:
         o.append(_compact_cluster(x, f))
@@ -339,15 +377,18 @@ def _draw_trafo(o, x, f):
     b = SY.breaker_mpcb(x, 220.0, label="Q13", rating="4.5A-6.3A", tag="3RV")
     o.append(b["svg"])
     o.append(T(x + 9.0, 225.0, "3", 8.6, "start"))
-    # control transformer 1T30 / T30
+    # control transformer 1T30 / T30 (tag / ratio read from the feeder; 240 V secondary -> 1T30/MCB1)
     o.append(SY.transformer_2w(x, 332.0, 15.0, gap=12.0))
-    tag, ratio = (("1T30", "415/240V") if f.get("id") == "7F3" else ("T30", "415/110V"))
+    ident = " ".join(str(v or "") for v in (f.get("id"), f.get("tag"), f.get("ratio"), f.get("description")))
+    is240 = ("240" in ident) or (not ("110" in ident) and str(f.get("id")) == "7F3")
+    tag, ratio = (("1T30", "415/240V") if is240 else ("T30", "415/110V"))
+    kva = f.get("ratingKva") or 2
     o.append(T(x - 47.0, 377.0, tag, 8.8))
     o.append(T(x - 72.0, 392.0, ratio, 8.6))
-    o.append(T(x - 47.0, 407.0, "2KVA", 8.6))
+    o.append(T(x - 47.0, 407.0, f"{G._fmt_num(kva)}KVA", 8.6))
     # MCB1 / MCB2 to the control bus
-    label = "MCB1" if f.get("id") == "7F3" else "MCB2"
-    bus = "(B1-B2)" if f.get("id") == "7F3" else "(B3-B4)"
+    label = "MCB1" if is240 else "MCB2"
+    bus = "(B1-B2)" if is240 else "(B3-B4)"
     o.append(L(x, 420.0, x, 458.0, 1.0))
     o.append(SY.mcb_symbol(x, 455.0, label=label, poles="2"))
     o.append(L(x, 489.0, x, 592.0, 1.0))
@@ -356,9 +397,8 @@ def _draw_trafo(o, x, f):
     o.append(T(x - 62.0, 631.0, lab, 8.8))
 
 
-def _summary_table(o, sheet_no, page_ids, project):
-    t = TABLES[sheet_no]
-    cols, ys = t["cols"], t["lines"]
+def _summary_table(o, table, page_ids, project):
+    cols, ys = table["cols"], table["lines"]
     n = len(page_ids)
     x0, x1 = cols[0], (cols[-1] if n >= len(cols) - 1 else cols[n + 1])
     o.append(R(x0, ys[0], x1 - x0, ys[-1] - ys[0], 1.0))
@@ -393,7 +433,7 @@ def _summary_table(o, sheet_no, page_ids, project):
         cx = cols[j + 1] + 11.0
         o.append(T(cx, ys[0] + 14.5, G.location_tag(f), 9.2))
         o.append(T(cx, ys[1] + 14.5, G.comp(f), 9.2))
-        rating = "2KVA" if f.get("type") == "CT" else f"{int(f.get('ratingA') or 0)}A"
+        rating = f"{G._fmt_num(f.get('ratingKva') or 2)}KVA" if f.get("type") == "CT" else _rating_label(f)
         o.append(T(cx, ys[2] + 14.5, rating, 9.2))
         o.append(T(cx, ys[3] + 14.5, str(f.get("wiring") or ""), 9.2))
         o.append(T(cx, ys[4] + 14.5, G.short_cable(f), 9.2))
@@ -406,10 +446,30 @@ def _summary_table(o, sheet_no, page_ids, project):
             o.append(T(cx, ys[5] + 14.5 + li * 22.5, ln, 9.4))
 
 
-def _feeder_page(project, sheet_no, page_ids):
+def _page_geom(sheet_no, page_ids, golden):
+    """Drop positions, busbar height and summary-table columns for one feeder sheet."""
+    n = len(page_ids)
+    if golden and sheet_no in XS:
+        return XS[sheet_no], BUS_Y[sheet_no], TABLES[sheet_no], True
+    xs = XS_BY_COUNT.get(max(1, min(4, n)), XS_BY_COUNT[4])
+    bus_y = 141.1 if sheet_no == 3 else 142.1
+    lines = TABLES[5 if n >= 4 else 3]["lines"]
+    if n >= 4:
+        cols = TABLES[5]["cols"]
+    elif n == 3:
+        cols = TABLES[3]["cols"]
+    else:
+        # label column as in the sample (99.4 -> 264.0), then one cell per feeder up to the right edge
+        nn = max(1, n)
+        cols = [99.4, 264.0] + [264.0 + (1643.5 - 264.0) * i / nn for i in range(1, nn + 1)]
+    return xs, bus_y, {"cols": cols, "lines": lines}, False
+
+
+def _feeder_page(project, sheet_no, page_ids, golden=False, total_pages=1):
     o = []
-    bus_y = BUS_Y[sheet_no]
+    xs, bus_y, table, measured = _page_geom(sheet_no, page_ids, golden)
     first = sheet_no == 3
+    last = sheet_no >= 2 + total_pages
     # ---------------- busbar
     bus_x0 = 143.0
     bus_x1 = 1532.0
@@ -417,19 +477,20 @@ def _feeder_page(project, sheet_no, page_ids):
     o.append(L(bus_x0, bus_y - 26, bus_x0, bus_y + 10, 1.0))
     if not first:
         prev = sheet_no - 1
-        o.append(T(115 if sheet_no != 5 else 116, 123.5, f"FROM SHEET-{prev}", 9.2))
+        o.append(T(116 if (measured and sheet_no == 5) else 115, 123.5, f"FROM SHEET-{prev}", 9.2))
         o.append(L(143.0, bus_y, 143.0, bus_y - 14, 1.0))
-    lab_x = 156.0 if first else (221.0 if sheet_no == 5 else 249.0)
+    lab_x = 156.0 if first else (221.0 if (measured and sheet_no == 5) else 249.0)
     o.append(T(lab_x, 131.5 if first else 132.0, BUS_TEXT, 9.6))
-    if sheet_no < 7:
+    if not last:
         nxt = sheet_no + 1
         o.append(SY.cable_arrow(1528.0, bus_y, 9.0, "right"))
-        o.append(T(1551.0 if sheet_no != 5 else 1552.0, 141.5, f"TO SHEET-{nxt}", 9.2))
+        o.append(T(1552.0 if (measured and sheet_no == 5) else 1551.0, 141.5, f"TO SHEET-{nxt}", 9.2))
     # ---------------- drops
-    for x, tag in zip(XS[sheet_no], page_ids):
+    for i, (x, tag) in enumerate(zip(xs, page_ids)):
         f = _find(project, tag)
         if f:
-            _draw_drop(o, x, f, bus_y, sheet_no)
+            full = (i == 0 and bool(f.get("isIncomer")) and f.get("type") != "CT")
+            _draw_drop(o, x, f, bus_y, full_cluster=full)
     # ---------------- summary table
-    _summary_table(o, sheet_no, page_ids, project)
+    _summary_table(o, table, page_ids, project)
     return "".join(o)

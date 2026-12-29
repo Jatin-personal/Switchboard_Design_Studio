@@ -89,11 +89,25 @@ TOOLS = [
     },
     {
         "name": "export_document",
-        "description": "Return a generated text document (technical specification, compliance CSV, BOM CSV, design basis review HTML). mode='issue' is refused unless the revision is signed off and released.",
+        "description": "Return a generated text document (technical specification, compliance CSV, BOM CSV, design basis review HTML, parameter / question / nameplate CSVs, design package JSON). mode='issue' is refused unless the revision is signed off and released. Binary exports (PDF drawing set, DXF) are available on the HTTP API.",
         "inputSchema": {"type": "object", "properties": {
-            "project_id": {"type": "string"}, "kind": {"type": "string", "enum": ["spec", "compliance", "bom", "nameplates", "review"]},
+            "project_id": {"type": "string"}, "kind": {"type": "string", "enum": ["spec", "compliance", "bom", "nameplates", "parameters", "questions", "review", "json"]},
             "mode": {"type": "string", "enum": ["draft", "issue"], "default": "draft"}},
             "required": ["project_id", "kind"], "additionalProperties": False},
+    },
+    {
+        "name": "record_feedback",
+        "description": "Record an engineer's review comment on a generated sheet, document or calculation. Stored on the project and in studio memory; recurring comments are counted and feed the next generation.",
+        "inputSchema": {"type": "object", "properties": {
+            "project_id": {"type": "string"}, "note": {"type": "string"},
+            "scope": {"type": "string", "enum": ["drawing", "document", "calculation", "extraction", "general"], "default": "drawing"},
+            "target": {"type": "string"}, "engineer": {"type": "string"}, "severity": {"type": "string", "enum": ["minor", "major"], "default": "major"}},
+            "required": ["project_id", "note"], "additionalProperties": False},
+    },
+    {
+        "name": "studio_memory",
+        "description": "Return the studio knowledge: lessons learned from drawing iterations, house answers remembered from earlier projects, and review feedback with status counts.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
 ]
 
@@ -190,10 +204,21 @@ def _tool_export_document(a):
     return {"filename": filename, "mediaType": media, "content": body.decode("utf-8", errors="replace")}
 
 
+def _tool_record_feedback(a):
+    project, item = store.record_feedback(a["project_id"], {"scope": a.get("scope", "drawing"), "target": a.get("target", ""),
+                                                             "note": a.get("note"), "severity": a.get("severity", "major")}, by=a.get("engineer") or "Engineer")
+    return {"feedback": item, "memory": store.memory_snapshot()["summary"]}
+
+
+def _tool_studio_memory(_):
+    return store.memory_snapshot()
+
+
 HANDLERS = {
     "list_projects": _tool_list_projects, "project_summary": _tool_project_summary, "calc_fault_level": _tool_calc_fault_level,
     "derating_check": _tool_derating_check, "shipping_analysis": _tool_shipping_analysis, "arc_flash_screening": _tool_arc_flash_screening,
     "compliance_summary": _tool_compliance_summary, "get_drawing": _tool_get_drawing, "export_document": _tool_export_document,
+    "record_feedback": _tool_record_feedback, "studio_memory": _tool_studio_memory,
 }
 
 

@@ -410,7 +410,7 @@ def test_mcp_over_http_endpoint(isolated, monkeypatch):
         # tools/list
         r = c.post("/api/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         names = [t["name"] for t in r.json()["result"]["tools"]]
-        assert "calc_fault_level" in names and "export_document" in names and len(names) == 9
+        assert "calc_fault_level" in names and "export_document" in names and "record_feedback" in names and "studio_memory" in names and len(names) == 11
         # tools/call over HTTP
         r = c.post("/api/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                                      "params": {"name": "calc_fault_level", "arguments": {"transformer_kva": 2500, "z_pct": 6.25, "limit_ka": 50}}})
@@ -685,3 +685,123 @@ def test_mcp_golden_sheets(isolated):
     assert "TYPE-B" in out["svg"] and out["drawingNo"] == "(4)-ST031-N117"
     out = call({"project_id": "pcc2", "kind": "door", "panel_id": "7F"})
     assert "D1" in out["svg"] and out["sheet"] == 7
+
+
+# ---------------------------------------------------------------------------
+# Studio memory — lessons, learned house answers, review feedback; generic drawings
+# ---------------------------------------------------------------------------
+def test_generic_project_gets_standard_drawing_set(isolated):
+    """A newly uploaded requirement is drawn with the ST031 standard set, not a sample-only path."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    req = ("Supply a 415 V, 50 Hz switchboard, fault level 50 kA for 1 s, transformer 1600 kVA, ambient 45 C, "
+           "altitude 1000 m, IP42, Form 4b, busbar 2x80x10 Al.")
+    with TestClient(app) as c:
+        r = c.post("/api/projects", data={"name": "New Board", "requirement": req})
+        assert r.status_code == 200
+        d = r.json()
+        pid = d["project"]["meta"]["id"]
+        assert d["project"]["meta"]["template"] == "generic"
+        meta = d["drawings"]
+        series = [s["series"] for s in meta]
+        assert series == ["ga"] * 2 + ["dl"] * 7 + ["np", "nplist"] + ["sld"] * 3   # 1 index + 1 front page; index + legend + 1 feeder sheet
+        assert len(meta) == 14
+        assert [g["series"] for g in d["drawingGroups"]] == ["ga", "dl", "np", "nplist", "sld"]
+        ga = c.get(f"/api/projects/{pid}/drawings/ga/2")
+        assert ga.status_code == 200 and "1M = 80mm" in ga.text and "K55" in ga.text and "P3U30" in ga.text
+        assert "FRONT VIEW+PFP" in ga.text.upper()
+        sld = c.get(f"/api/projects/{pid}/drawings/sld/3")
+        assert sld.status_code == 200 and "1F1" in sld.text and "INCOMER" in sld.text and "P3U30" in sld.text
+        npl = c.get(f"/api/projects/{pid}/drawings/nplist/1")
+        assert npl.status_code == 200 and "TYPE-A(BOARD" in npl.text and "TBC" in npl.text
+        # the new project's sheets never borrow the sample project's item / work name
+        assert "SIEPAN 8PU" not in ga.text
+        # door sheet alias maps the panel's door type
+        assert c.get(f"/api/projects/{pid}/drawings/dl/5").status_code == 200          # D24 -> sheet 5
+        pdf = c.get(f"/api/projects/{pid}/export/drawings-pdf?mode=draft")
+        assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+        import fitz
+        assert fitz.open("pdf", pdf.content).page_count == 14
+        dxf = c.get(f"/api/projects/{pid}/export/ga-dxf?mode=draft")
+        assert dxf.status_code == 200 and "1F1" in dxf.text
+
+
+def test_learned_answers_carry_forward_to_new_project(isolated):
+    p = store.get_project("pcc2")
+    assert store.memory_snapshot()["summary"]["learnedAnswers"] == 0
+    # an engineer answers two questions on PCC#2 -> remembered in studio memory
+    store.answer_question("pcc2", "Q-01", 8.0, by="A. Engineer", note="Factory impedance")
+    store.answer_question("pcc2", "Q-03", "25x3", by="A. Engineer")
+    mem = store.memory_snapshot()
+    active = {a["key"]: a for a in mem["answers"] if a.get("active")}
+    assert active["transformerimpedancepct"]["value"] == 8.0
+    assert active["transformerimpedancepct"]["projectId"] == "pcc2" and active["transformerimpedancepct"]["engineer"] == "A. Engineer"
+    assert active["auxbusbar"]["value"] == "25x3"
+    # next requirement: matching questions are pre-answered with provenance, others stay open
+    req = "Supply a 415 V, 50 Hz switchboard, fault level 50 kA for 1 s, transformer 1600 kVA, ambient 45 C, IP42, Form 4b."
+    new = store.create_project("Next Board", req, [])
+    qs = {q["key"]: q for q in new["questions"]}
+    assert qs["transformerImpedance"]["status"] == "resolved" and qs["transformerImpedance"]["answer"] == 8.0
+    assert qs["transformerImpedance"].get("learned") is True
+    assert "pcc2" in qs["transformerImpedance"]["learnedFrom"] or "PCC#2" in qs["transformerImpedance"]["learnedFrom"]
+    assert qs["auxBusbar"]["status"] == "resolved" and qs["auxBusbar"]["answer"] == "25x3"
+    assert qs["shippingSections"]["status"] == "open"
+    assert set(new["meta"]["learnedAnswers"]) == {"Q-01", "Q-02"}
+    a1 = new["answers"]["Q-01"]
+    assert a1["learned"] is True and a1["learnedFrom"]["projectId"] == "pcc2" and a1["learnedFrom"]["value"] == 8.0
+    assert any(e.get("kind") == "memory" for e in new["audit"])
+    # the carried-forward value reached the model (parameter + design basis input)
+    assert next(x for x in new["parameters"] if x["key"] == "transformerImpedance")["value"] == 8.0
+    # clearing it records that this answer must not be carried forward any more
+    store.clear_answer(new["meta"]["id"], "Q-01")
+    nxt = store.create_project("Third Board", req, [])
+    q3 = {q["key"]: q for q in nxt["questions"]}
+    assert q3["transformerImpedance"]["status"] == "open"
+    assert q3["auxBusbar"]["status"] == "resolved"
+    # a new answer supersedes the old active memory value
+    store.answer_question("pcc2", "Q-01", 6.25, by="B. Engineer")
+    fourth = store.create_project("Fourth Board", req, [])
+    q4 = {q["key"]: q for q in fourth["questions"]}
+    assert q4["transformerImpedance"]["answer"] == 6.25
+    # memory snapshot exposes history and counts
+    mem = store.memory_snapshot()
+    assert mem["summary"]["answerHistory"] >= 3 and len(mem["lessons"]) >= 6
+
+
+def test_feedback_recorded_and_promoted_to_memory(isolated):
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    with TestClient(app) as c:
+        r = c.post("/api/projects/pcc2/feedback", json={"scope": "drawing", "target": "ga-2", "note": "Add cable gland plate detail to GA", "engineer": "SME Reviewer", "severity": "major"})
+        assert r.status_code == 200
+        d = r.json()
+        assert d["feedback"]["id"] == "F01" and d["feedback"]["recurrence"] == 1
+        assert d["project"]["feedback"][0]["note"] == "Add cable gland plate detail to GA"
+        assert any(e.get("kind") == "feedback" for e in d["project"]["audit"])
+        assert d["memory"]["feedbackOpen"] == 1
+        # the same comment from another review is counted, not duplicated
+        r2 = c.post("/api/projects/pcc2/feedback", json={"scope": "drawing", "target": "ga-3", "note": "add cable gland plate detail to GA", "engineer": "SME Reviewer"})
+        assert r2.json()["feedback"]["recurrence"] == 2
+        mem = c.get("/api/memory").json()
+        assert mem["summary"]["feedbackOpen"] == 1 and mem["summary"]["lessons"] >= 6
+        fb = [f for f in mem["feedback"] if f["note"].lower() == "add cable gland plate detail to ga"][0]
+        assert fb["count"] == 2 and "ga-3" in fb["targets"]
+        # next iteration marks it applied
+        r3 = c.post(f"/api/memory/feedback/{fb['id']}", json={"status": "applied"})
+        assert r3.status_code == 200 and r3.json()["feedback"]["status"] == "applied"
+        assert r3.json()["memory"]["summary"]["feedbackApplied"] == 1 and r3.json()["memory"]["summary"]["feedbackOpen"] == 0
+        # empty comment refused
+        assert c.post("/api/projects/pcc2/feedback", json={"note": "   "}).status_code == 400
+        assert c.post("/api/memory/feedback/NOPE", json={"status": "applied"}).status_code == 404
+
+
+def test_mcp_feedback_and_studio_memory(isolated):
+    res = mcp_server.handle({"jsonrpc": "2.0", "id": 20, "method": "tools/call", "params": {"name": "record_feedback", "arguments": {
+        "project_id": "pcc2", "scope": "drawing", "target": "sld-3", "note": "Show relay 95 trip circuit on SLD", "engineer": "SME"}}})
+    out = res["result"]["structuredContent"]
+    assert out["feedback"]["note"] == "Show relay 95 trip circuit on SLD" and out["memory"]["feedbackOpen"] == 1
+    res = mcp_server.handle({"jsonrpc": "2.0", "id": 21, "method": "tools/call", "params": {"name": "studio_memory", "arguments": {}}})
+    mem = res["result"]["structuredContent"]
+    assert mem["summary"]["lessons"] >= 6 and mem["summary"]["feedbackOpen"] == 1 and any(l["id"] == "IT-02" for l in mem["lessons"])

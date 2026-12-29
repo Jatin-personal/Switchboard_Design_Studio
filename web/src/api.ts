@@ -83,6 +83,9 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, 'Could not load the technical specification')
     return res.text()
   },
+  feedback: (pid: string, payload: { scope?: string; target?: string; note: string; engineer?: string; severity?: string }): Promise<FullPayload & { feedback?: any; memory?: any }> =>
+    post(`/api/projects/${pid}/feedback`, payload),
+  memory: () => get('/api/memory'),
   exportUrl: (pid: string, kind: string, mode: 'draft' | 'issue') => `/api/projects/${pid}/export/${kind}?mode=${mode}`,
   drawingUrl: (pid: string, kind: 'sld' | 'ga' | 'door' | 'dl' | 'np' | 'nplist', key: string | number, bust: string) =>
     kind === 'ga' && key === 'front'

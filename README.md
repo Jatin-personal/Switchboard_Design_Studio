@@ -84,7 +84,7 @@ backend/
   app/
     main.py             FastAPI endpoints, POST /api/mcp, local static SPA serving
     store.py            pluggable persistence (KV REST or local JSON), lifecycle, sign-off/release gating, model actions
-    mcp_server.py       stdio + HTTP JSON-RPC 2.0 MCP server (zero dependencies) with 9 tools
+    mcp_server.py       stdio + HTTP JSON-RPC 2.0 MCP server (zero dependencies) with 11 tools
     engine/
       calculations.py   plain fixed formulas (FLC, fault, shipping, derating, arc screening, temp rise, CT, …)
       view.py           computed view for the curated pcc2 template
@@ -100,13 +100,16 @@ backend/
       golden_dl.py      DL series — index, 2 legend sheets, 4 door-layout sheets (D21–D29, D1/D2)
       golden_np.py      NP / NPL series — nameplate details (N007) and nameplate list (N117)
       golden_sld.py     SLD series — index, legend sheet, 5 feeder sheets with summary tables
-      sheetbook.py      unified 19-sheet book: meta(), groups(), door_sheet(), render_svg(), pdf_bytes()
+      sheetbook.py      unified sheet book (19 sheets for Item 110, computed for other boards): meta(), groups(), door_sheet(), render_svg(), pdf_bytes()
+      knowledge.py      studio memory: iteration lessons, learned house answers (carry-forward), review feedback
       documents.py      spec, compliance/BOM/nameplate/parameter/question CSVs, review sheet HTML, DRAFT/ISSUED banner
       dxf_export.py     R2010 DXF export — golden GA/SLD sheets at A3 1:1 for data-set projects, generic layout otherwise
     seed_data/          pcc2.json (curated demo), compliance_base.json (parsed 99-row matrix),
-                        drawing_standard.json (ST031 set, sheet areas, door schedule, pages, legend wording)
-    tests/test_studio.py  24 pytest tests
-docs/                   DRAWING_STANDARD.md (19-sheet drawing standard), SYMBOL_LIBRARY.md (symbol catalogue)
+                        drawing_standard.json (ST031 set, sheet areas, door schedule, pages, legend wording),
+                        knowledge.json (seeded lessons from iterations)
+    tests/test_studio.py  28 pytest tests
+docs/                   DRAWING_STANDARD.md (19-sheet drawing standard), SYMBOL_LIBRARY.md (symbol catalogue),
+                        KNOWLEDGE.md (lessons, learned answers, review feedback)
   data/projects/        local dev project JSON + baseline (gitignored)
 requirements-dev.txt    -r backend/requirements.txt + pytest + httpx (local only)
 run.sh                  local launcher (web + API, or --mcp for stdio)
@@ -141,11 +144,13 @@ Design decisions worth knowing:
 | POST | `…/issue` · `…/withdraw-issue` | release / withdraw client issue |
 | POST | `…/levers/{key}` · `…/levers` | set one or many simulator levers |
 | POST | `…/model/action` | `swap_rating` · `add_spare` · `remove_spare` · `move_feeder` · `reset_project` |
-| GET | `…/drawings/{series}/{n}` | SVG sheet: `series` = `ga` (1–3) · `dl` (1–7) · `np` (1) · `nplist` (1) · `sld` (1–7) |
+| GET | `…/drawings/{series}/{n}` | SVG sheet: `series` = `ga` (index + front pages) · `dl` (1–7) · `np` (1) · `nplist` (1) · `sld` (index + legend + feeder pages) — 19 sheets for the Item 110 data set, computed for any other board |
 | GET | `…/drawings/sld/{n}` · `…/drawings/ga` · `…/drawings/door/{panel_id}` | aliases: SLD sheet, GA front view (SH 2), door-layout sheet for the panel's door type |
 | GET | `…/drawings` | sheet list + grouped metadata (19 sheets: GA 3, DL 7, NP 2, SLD 7) |
 | GET | `…/documents/spec?issued=` · `…/documents/review?issued=` | text specification, HTML review sheet |
 | GET | `…/export/{kind}?mode=draft\|issue` | kinds: `spec`, `compliance`, `bom`, `nameplates`, `parameters`, `questions`, `review`, `json`, `drawings-pdf` (19-sheet A3/A4 PDF), `ga-dxf`, `sld-dxf` |
+| POST | `…/feedback` | record an engineer review comment `{scope, target, note, engineer, severity}` in the project and studio memory |
+| GET | `/api/memory` · POST `/api/memory/feedback/{id}` · POST `/api/memory/answers/{id}/forget` | studio knowledge: lessons, learned house answers, feedback; triage feedback; forget a learned answer |
 | POST | `…/assistant` | optional Claude helper (reports not configured without a key) |
 | POST | `/api/mcp` | remote JSON-RPC 2.0 tool endpoint (see below) |
 
@@ -153,7 +158,9 @@ Errors: 409 `{kind:"refused"}` rule refusal, 403 `{kind:"gated"}` release gate, 
 
 ### MCP server (local stdio + hosted HTTP)
 
-`backend/app/mcp_server.py` is a dependency-free JSON-RPC 2.0 server implementing MCP protocol `2024-11-05`. Tools: `list_projects`, `project_summary`, `calc_fault_level`, `derating_check`, `shipping_analysis`, `arc_flash_screening`, `compliance_summary`, `get_drawing`, `export_document` (`mode:"issue"` is refused unless signed and released).
+`backend/app/mcp_server.py` is a dependency-free JSON-RPC 2.0 server implementing MCP protocol `2024-11-05`. Tools: `list_projects`, `project_summary`, `calc_fault_level`, `derating_check`, `shipping_analysis`, `arc_flash_screening`, `compliance_summary`, `get_drawing`, `export_document` (`mode:"issue"` is refused unless signed and released), `record_feedback` and `studio_memory`.
+
+**Learning across iterations.** The studio keeps a memory (`docs/KNOWLEDGE.md`): lessons learned from earlier reviews (`seed_data/knowledge.json`), engineer answers remembered from earlier projects and carried forward to matching questions of new projects (editable, with provenance, never confirming the design basis), and review comments recorded from the Design page / API / tools that are counted when they recur and triaged `open → applied / declined`. Any newly uploaded requirement is drawn with the same ST031 standard set, with pages, widths, clusters and schedules computed from its own model and `TBC` wherever the model has no value.
 
 - **Local stdio:** `./run.sh --mcp`. Client config:
 

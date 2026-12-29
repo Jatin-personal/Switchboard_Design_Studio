@@ -30,9 +30,10 @@ def sheets_list(project):
 def _ctx(project, key):
     conf = G.series_conf(key)
     ctx = G.meta_ctx(project, key, 1, 1, conf)
-    ctx["work"] = conf.get("work", "")
+    item, work = G.sheet_meta_vals(project, conf)
+    ctx["work"] = work
     ctx["details"] = conf.get("details", "")
-    ctx["item"] = conf.get("item", "")
+    ctx["item"] = item
     return ctx, conf
 
 
@@ -377,12 +378,15 @@ def _n117(project):
             o.append(T(cx, 129, b, 10.5, "middle"))
     o.append(T(733.5, 186, "TYPE-A(BOARD NP)", 9.8))
     feeders = [f for f in G.all_feeders(project) if not G.is_empty(f)]
+    n = len(feeders)
     y_base = 241.0
+    # 16 feeders use the measured 62.33 row pitch; other counts share the table height evenly
+    step = 62.33 if n <= 16 else max(40.0, (bot - y_base - 25.0) / n)
     for i, f in enumerate(feeders):
-        yb = y_base + i * 62.33
+        yb = y_base + i * step
         tag = G.location_tag(f)
         ftype = G.comp(f)
-        rating = "2KVA" if (f.get("type") == "CT") else f"{int(f.get('ratingA') or 0)}A"
+        rating = "2KVA" if (f.get("type") == "CT") else (f"{int(f.get('ratingA'))}A" if f.get("ratingA") is not None else "TBC")
         o.append(T(36 if i < 9 else 31, yb, str(i + 1), 9.6, "middle"))
         o.append(T(108, yb, tag, 9.6))
         o.append(T(198, yb, ftype, 9.6))

@@ -115,8 +115,37 @@ HTTP: `GET /api/projects/{pid}/drawings/{series}/{n}` (plus aliases
 (`?mode=draft|issue`), DXF exports `ga-dxf` (GA sheets 2–3 at A3 1:1) and
 `sld-dxf` (SLD sheets 3–7 at A3 1:1).
 
-Projects not built from the Item 110 data set keep the generic three-sheet SLD +
-GA + door-layout renderer (`drawings.py`, `door.py`).
+## Applying the standard to any new project
+
+The standard is not tied to the sample data set. Every project model produced
+from a newly uploaded requirement is drawn with the same engine:
+
+* **Pages are computed from the model** — GA front-view sheets are split at
+  ~4700 mm of panels (the Item 110 data set keeps its sample split: 1F–5F, 6F–9F);
+  SLD feeder sheets carry up to 3 feeders on the first sheet (the incomer takes the
+  wide metering cluster) and up to 4 on the following sheets; the nameplate list
+  row pitch adapts to the number of feeders. The sheet count is
+  `1 + GA pages + 7 DL + 2 NP + 2 + SLD feeder pages` (19 for the sample).
+* **Sample-only positions stay with the sample** — measured drop x positions,
+  busbar heights and table columns are used sheet by sheet only when the project is
+  the Item 110 data set; other projects use the generic positions / even table
+  columns for their own feeder count.
+* **Unknowns stay TBC** — ratings, component codes, busbar, cable, item and work
+  show `TBC` / `—`; the sample's numbers, item number (`110`) and work name are
+  never borrowed for another project (`G.sheet_meta_vals`).
+* **Internal component layout applies to every door type** — the compartment
+  layout comes from the panel's door type in `drawing_standard.json`; a feeder
+  door code overrides it only when it is a known door type (new projects carry
+  `TBC` until the door schedule is confirmed).
+* **Module scale on every panel** for non-sample projects (the sample prints it
+  on the narrow 7F/8F/9F columns, as drawn in the golden set).
+* **DXF and PDF** work for every project: `export/drawings-pdf` merges the
+  project's own sheets, `ga-dxf` and `sld-dxf` carry the project's own sheets at
+  A3 1:1.
+
+Iteration lessons and learned answers / feedback that feed the next generation
+are described in `docs/KNOWLEDGE.md`. The generic three-sheet renderer
+(`drawings.py`, `door.py`) remains only for projects without a panel model.
 
 ## Verification
 
@@ -127,3 +156,7 @@ GA + door-layout renderer (`drawings.py`, `door.py`).
   of internal tool names from every sheet, API and MCP routing.
 * Visual comparison against the rendered golden pages: write each sheet to
   `/tmp/golden/out/<series>_<nn>.svg/.png` and compare with the sample sheets.
+* New-project test (`test_generic_project_gets_standard_drawing_set`): a project
+  created from a typed requirement renders the ST031 set (14 sheets for a 2-panel
+  starter board), shows `TBC` for unknown values and never shows the sample's
+  item or work name.

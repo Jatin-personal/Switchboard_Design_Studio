@@ -1,0 +1,51 @@
+{
+ "schema": 1,
+ "title": "Studio knowledge — lessons from drawing iterations, learned house answers and review feedback",
+ "about": "Read by the drawing engine and the project builder on every generation: lessons describe the standard that came out of earlier iterations; answers are engineer answers remembered from earlier projects and offered as carried-forward defaults; feedback collects review comments to feed the next iteration.",
+ "lessons": [
+  {
+   "id": "IT-01",
+   "at": "2026-12-27",
+   "source": "Approved Item 110 drawing set (19 sheets, issue 0 for approval)",
+   "lesson": "Adopt the sample as the single drawing standard: one set of 19 sheets in fixed order — GA (index + 2 front view / PFP), DL (index + 2 legends + 4 door sheets), NP details, NP list, SLD (index + legend + 5 feeder sheets) — A3 landscape for GA / DL / SLD, A4 portrait for nameplates, segmented title blocks and revision strip.",
+   "applied": "drafting.py, golden_common.py, golden_ga.py, golden_dl.py, golden_np.py, golden_sld.py, sheetbook.py, seed_data/drawing_standard.json"
+  },
+  {
+   "id": "IT-02",
+   "at": "2026-12-28",
+   "source": "SME review — general arrangement",
+   "lesson": "GA must show the internal switchgear positioning and control components (breaker, meters, selectors, indicators, push buttons, relays, CTs, control transformers, MPCB, fuses, marshalling / terminal, cable alley, busbar chamber, base channel) with the module scale (1M = 80 mm), not only panel widths and heights.",
+   "applied": "golden_ga_detail.py (compartment layouts per feeder type), golden_ga.py (module ticks on the device zone, feeder tables, cable entry), symbols.py (ga_* pictograms)"
+  },
+  {
+   "id": "IT-03",
+   "at": "2026-12-28",
+   "source": "SME review — single line diagram",
+   "lesson": "SLD must carry every symbol in the sample: legend sheet with power devices, CT / bus PT, control transformers, meters, control devices, protection relays, indicating lamps, tower lamps and breaker-position lamps; feeder drops with breaker symbols, CT ratio / VA / class, full incomer cluster, control-transformer feeders and the summary table on each feeder sheet.",
+   "applied": "symbols.py, golden_sld.py"
+  },
+  {
+   "id": "IT-04",
+   "at": "2026-12-28",
+   "source": "SME review — symbol reuse",
+   "lesson": "Build one reusable symbol and component library for the whole set and draw every sheet from it instead of redrawing shapes per sheet.",
+   "applied": "symbols.py (SYMBOL_SPECS, catalog(), draw()), docs/SYMBOL_LIBRARY.md, tests"
+  },
+  {
+   "id": "IT-05",
+   "at": "2026-12-29",
+   "source": "Iteration review — generalise and learn",
+   "lesson": "Every new requirement must be drawn in the same standard, not only the Item 110 sample: pages, widths, schedules and clusters are computed from the new model. Engineer answers and review comments are remembered and carried forward so each generation starts better than the last.",
+   "applied": "golden_common.py (is_golden / is_pcc2), golden_ga.py (adaptive pages), golden_sld.py (adaptive feeder pages), knowledge.py (lesson / answer / feedback memory), store.py (carry-forward on create, remember on answer, record feedback)"
+  },
+  {
+   "id": "IT-06",
+   "at": "2026-12-29",
+   "source": "Iteration review — unknown values",
+   "lesson": "A new project drawn from a partial requirement shows TBC wherever the model has no value (ratings, busbar, cable, item); never borrow the sample project's numbers, title-block item or work name.",
+   "applied": "golden_common.py (rating_text / feeder_type_label / sheet_meta_vals), golden_ga.py, golden_sld.py, golden_np.py"
+  }
+ ],
+ "answers": [],
+ "feedback": []
+}

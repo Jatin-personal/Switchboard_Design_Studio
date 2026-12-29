@@ -204,6 +204,47 @@ async def api_withdraw_issue(pid: str):
 
 
 # ---------------------------------------------------------------------------
+# Review feedback & studio memory (lessons, learned house answers, comments)
+# ---------------------------------------------------------------------------
+@app.post("/api/projects/{pid}/feedback")
+async def api_feedback(pid: str, request: Request):
+    body = await request.json()
+
+    def run():
+        project, item = store.record_feedback(pid, body, by=body.get("engineer") or body.get("by"))
+        out = _full(pid)
+        out["detail"] = f"Review comment {item['id']} recorded in studio memory" + (f" (seen {item['recurrence']}x)" if (item.get("recurrence") or 1) > 1 else "")
+        out["feedback"] = item
+        out["memory"] = store.memory_snapshot()["summary"]
+        return out
+    return _catch(run)
+
+
+@app.get("/api/memory")
+def api_memory():
+    def run():
+        return store.memory_snapshot()
+    return _catch(run)
+
+
+@app.post("/api/memory/feedback/{entry_id}")
+async def api_memory_feedback(entry_id: str, request: Request):
+    body = await request.json()
+
+    def run():
+        entry = store.update_feedback_status(entry_id, str(body.get("status") or "open"))
+        return {"feedback": entry, "memory": store.memory_snapshot()}
+    return _catch(run)
+
+
+@app.post("/api/memory/answers/{entry_id}/forget")
+def api_memory_forget(entry_id: str):
+    def run():
+        return store.forget_memory_answer(entry_id)
+    return _catch(run)
+
+
+# ---------------------------------------------------------------------------
 # Levers and model actions
 # ---------------------------------------------------------------------------
 @app.post("/api/projects/{pid}/levers/{key}")

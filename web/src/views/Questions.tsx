@@ -121,6 +121,7 @@ export function Questions({ data, act, go }: { data: FullPayload; act: Act; go: 
                 <div className="q-head">
                   <span className="q-id">{q.id}</span>
                   {q.blocking ? <Badge kind={isResolved ? 'pass' : 'blocker'}>{isResolved ? 'BLOCKING · ANSWERED' : 'BLOCKING'}</Badge> : <Badge kind={isResolved ? 'pass' : 'warn'}>{isResolved ? 'ANSWERED' : 'NON-BLOCKING'}</Badge>}
+                  {q.learned && <Badge kind="violet">CARRIED FORWARD</Badge>}
                   {q.conflictId && <Badge kind="neutral">Conflict {q.conflictId}</Badge>}
                   <Badge kind="neutral">{q.type === 'choice' ? 'Choose one' : q.type === 'number' ? `Number${q.unit ? ' · ' + q.unit : ''}` : 'Free text'}</Badge>
                   <span className="grow" />
@@ -132,6 +133,11 @@ export function Questions({ data, act, go }: { data: FullPayload; act: Act; go: 
                 </div>
                 <div className="q-title">{q.title}</div>
                 <div className="q-text">{q.question}</div>
+                {q.learned && (
+                  <div className="small muted" style={{ marginBottom: 10 }}>
+                    Carried forward from studio memory — learned from {q.learnedFrom}. It stays editable and does not confirm the design basis for this project.
+                  </div>
+                )}
                 <div className="q-why">
                   <b>Why it matters:</b> {q.why}
                 </div>
