@@ -6,6 +6,7 @@ export interface FullPayload {
   project: any
   view: any
   drawings: any
+  drawingGroups?: any
   detail?: string
   id?: string
 }
@@ -83,8 +84,8 @@ export const api = {
     return res.text()
   },
   exportUrl: (pid: string, kind: string, mode: 'draft' | 'issue') => `/api/projects/${pid}/export/${kind}?mode=${mode}`,
-  drawingUrl: (pid: string, kind: 'sld' | 'ga' | 'door', key: string | number, bust: string) =>
-    kind === 'ga'
+  drawingUrl: (pid: string, kind: 'sld' | 'ga' | 'door' | 'dl' | 'np' | 'nplist', key: string | number, bust: string) =>
+    kind === 'ga' && key === 'front'
       ? `/api/projects/${pid}/drawings/ga?v=${encodeURIComponent(bust)}`
       : `/api/projects/${pid}/drawings/${kind}/${key}?v=${encodeURIComponent(bust)}`,
   assistant: (pid: string, question: string) => post(`/api/projects/${pid}/assistant`, { question }),

@@ -49,7 +49,161 @@ def _rect(msp, x, y, w, h, layer="OUTLINE", color=None):
     return msp.add_lwpolyline([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], close=True, dxfattribs=attrs)
 
 
+# ---------------------------------------------------------------------------
+# Golden drawing set: DXF generated from the issued sheet geometry
+# ---------------------------------------------------------------------------
+import math
+import xml.etree.ElementTree as ET
+
+
+def _f(v, default=0.0):
+    try:
+        return float(v)
+    except Exception:
+        return default
+
+
+def _svg_to_msp(msp, svg, ox, oy, w_mm, h_mm):
+    """Convert one SVG sheet (bitmap-free, straight drafting primitives) to DXF entities in a mm box.
+
+    Local sheet origin (ox, oy) is the bottom-left corner of the sheet in model space (mm, 1:1 paper).
+    SVG y points down -> DXF y points up. Stroke width >= 1.2 units -> OUTLINE, else DETAIL.
+    """
+    root = ET.fromstring(svg)
+    sw_u = _f(root.attrib.get("viewBox", "0 0 1680 1188").split()[2], 1680.0)
+    sh_u = _f(root.attrib.get("viewBox", "0 0 1680 1188").split()[3], 1188.0)
+    sx, sy = w_mm / sw_u, h_mm / sh_u
+
+    def X(x):
+        return ox + _f(x) * sx
+
+    def Y(y):
+        return oy + h_mm - _f(y) * sy
+
+    def layer_for(el, fill=None):
+        w = _f(el.attrib.get("stroke-width"), 1.0)
+        if el.tag == "path":
+            return "HATCH"
+        if el.tag == "text":
+            return "TEXT"
+        if fill and fill not in ("none", "#ffffff"):
+            return "DEVICE"
+        return "OUTLINE" if w >= 1.15 else "DETAIL"
+
+    for el in root.iter():
+        tag = el.tag.split("}")[-1]
+        a = el.attrib
+        if tag == "line":
+            msp.add_line((X(a["x1"]), Y(a["y1"])), (X(a["x2"]), Y(a["y2"])),
+                         dxfattribs={"layer": "OUTLINE" if _f(a.get("stroke-width"), 1) >= 1.2 else "DETAIL"})
+        elif tag == "rect":
+            fill = a.get("fill", "none")
+            if fill == "#ffffff":
+                continue
+            x, y, w, h = _f(a.get("x")), _f(a.get("y")), _f(a.get("width")), _f(a.get("height"))
+            pts = [(X(x), Y(y)), (X(x + w), Y(y)), (X(x + w), Y(y + h)), (X(x), Y(y + h))]
+            msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": layer_for(el, fill)})
+        elif tag == "circle":
+            fill = a.get("fill", "none")
+            r = _f(a.get("r")) * sx
+            if fill not in ("none", "#ffffff") and r < 0.9:
+                # filled dot (lamp core, bullet) -> keep as small circle on DEVICE layer
+                msp.add_circle((X(a["cx"]), Y(a["cy"])), max(r, 0.25), dxfattribs={"layer": "DEVICE"})
+            else:
+                msp.add_circle((X(a["cx"]), Y(a["cy"])), r, dxfattribs={"layer": layer_for(el, fill)})
+        elif tag == "ellipse":
+            rx = _f(a.get("rx")) * sx
+            ry = _f(a.get("ry")) * sy
+            if rx <= 0:
+                continue
+            msp.add_ellipse((X(a["cx"]), Y(a["cy"])), major_axis=(rx, 0), ratio=max(0.01, min(1.0, ry / rx)),
+                            dxfattribs={"layer": "DETAIL"})
+        elif tag in ("polygon", "polyline"):
+            pts = []
+            for tok in (a.get("points") or "").replace(",", " ").split():
+                pts.append(_f(tok))
+            if len(pts) < 4:
+                continue
+            xy = [(X(pts[i]), Y(pts[i + 1])) for i in range(0, len(pts) - 1, 2)]
+            fill = a.get("fill", "none")
+            msp.add_lwpolyline(xy, close=(tag == "polygon"), dxfattribs={"layer": layer_for(el, fill)})
+        elif tag == "path":
+            d = a.get("d") or ""
+            # only M/L pairs are produced by the drafting primitives (hatch strokes)
+            toks = d.replace("M", " M ").replace("L", " L ").split()
+            cur = None
+            i = 0
+            while i < len(toks):
+                t = toks[i]
+                if t in ("M", "L") and i + 2 < len(toks):
+                    p = (_f(toks[i + 1]), _f(toks[i + 2]))
+                    if t == "L" and cur is not None:
+                        msp.add_line((X(cur[0]), Y(cur[1])), (X(p[0]), Y(p[1])), dxfattribs={"layer": "HATCH"})
+                    cur = p
+                    i += 3
+                else:
+                    i += 1
+        elif tag == "text":
+            txt = "".join(el.itertext()).strip()
+            if not txt:
+                continue
+            size = _f(a.get("font-size"), 10.0)
+            anchor = a.get("text-anchor", "start")
+            rot = 0.0
+            tr = a.get("transform", "")
+            if tr.startswith("rotate("):
+                parts = tr[len("rotate("):-1].replace(",", " ").split()
+                if parts:
+                    rot = -_f(parts[0])
+            h = max(0.35, size * sy * 0.74)
+            if anchor == "middle":
+                align = TextEntityAlignment.CENTER
+            elif anchor == "end":
+                align = TextEntityAlignment.RIGHT
+            else:
+                align = TextEntityAlignment.LEFT
+            _text(msp, txt, X(a.get("x", 0)), Y(a.get("y", 0)), h, "TEXT", align=align, rot=rot)
+
+
+def _sheet_block(msp, svg, ox, oy, w_mm, h_mm):
+    _svg_to_msp(msp, svg, ox, oy, w_mm, h_mm)
+
+
+def _golden_ga_dxf(project):
+    from . import sheetbook as SB
+    doc = _setup()
+    msp = doc.modelspace()
+    # sheets 2 and 3: front elevation + panel fixing plan, side by side at A3 size (420 x 297 mm)
+    x = 0.0
+    for n in (2, 3):
+        svg = SB.render_svg(project, "ga", n)
+        _sheet_block(msp, svg, x, 0.0, 420.0, 297.0)
+        x += 430.0
+    _text(msp, "GA FRONT VIEW + PFP - paper space at A3 1:1 (units = mm); sheet 2 and sheet 3 side by side", 0, 305, 5, "TITLE")
+    buf = io.StringIO()
+    doc.write(buf)
+    return _neutralise(buf.getvalue())
+
+
+def _golden_sld_dxf(project):
+    from . import sheetbook as SB
+    doc = _setup()
+    msp = doc.modelspace()
+    # sheets 3-7: feeder schematics on a 3 x 2 paper grid at A3 size (420 x 297 mm)
+    for i, n in enumerate((3, 4, 5, 6, 7)):
+        col, row = i % 3, i // 3
+        svg = SB.render_svg(project, "sld", n)
+        _sheet_block(msp, svg, col * 430.0, row * 307.0, 420.0, 297.0)
+    _text(msp, "SLD SHEETS 3-7 - paper space at A3 1:1 (units = mm)", 0, 622, 5, "TITLE")
+    buf = io.StringIO()
+    doc.write(buf)
+    return _neutralise(buf.getvalue())
+
+
 def ga_dxf(project, view) -> str:
+    from . import golden_common as G
+    if G.is_golden(project):
+        return _golden_ga_dxf(project)
     m = project["model"]
     c = m["construction"]
     doc = _setup()
@@ -107,6 +261,9 @@ def ga_dxf(project, view) -> str:
 
 
 def sld_dxf(project, view) -> str:
+    from . import golden_common as G
+    if G.is_golden(project):
+        return _golden_sld_dxf(project)
     m = project["model"]
     r = m["ratings"]
     doc = _setup()

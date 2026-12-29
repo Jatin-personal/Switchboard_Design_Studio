@@ -11,6 +11,7 @@ const EXPORTS: { kind: string; name: string; ext: string; desc: string }[] = [
   { kind: 'nameplates', name: 'Nameplate schedule', ext: 'CSV', desc: 'Feeder tag, device, cable, wiring and door reference per feeder.' },
   { kind: 'parameters', name: 'Parameter register', ext: 'CSV', desc: 'All extracted parameters with status, source file, page, clause and quote.' },
   { kind: 'questions', name: 'Questions & answers', ext: 'CSV', desc: 'Raised questions, recommended answers, engineer decisions and reasoning.' },
+  { kind: 'drawings-pdf', name: 'Drawing set', ext: 'PDF', desc: 'Complete 19-sheet drawing set: GA (3), door layouts (7), nameplates (2) and SLD (7) at A3 / A4 paper size.' },
   { kind: 'ga-dxf', name: 'General arrangement', ext: 'DXF', desc: 'Editable DXF front elevation with panels, zones, devices, dimensions and title block.' },
   { kind: 'sld-dxf', name: 'Single line diagram', ext: 'DXF', desc: 'Single line diagram sheets as editable DXF layers.' },
   { kind: 'json', name: 'Design package (JSON)', ext: 'JSON', desc: 'Complete versioned design model, answers, sources and computed view.' },
@@ -239,7 +240,7 @@ export function Release({ data, act, go }: { data: FullPayload; act: Act; go: (s
               {nextGate
                 ? `Next gate: ${nextGate.label}.`
                 : 'All gates cleared — this revision is issued for client use.'}{' '}
-              DXF exports are editable in CAD; PDF/DWG conversion is not included in this prototype.
+              The drawing set PDF merges every sheet at A3 / A4 size; DXF exports are editable in CAD layers.
             </div>
           </div>
         </div>

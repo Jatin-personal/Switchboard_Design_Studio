@@ -81,9 +81,9 @@ TOOLS = [
     },
     {
         "name": "get_drawing",
-        "description": "Return a generated drawing as SVG text: single line diagram sheet 1-3, GA front view, or door layout for a panel.",
+        "description": "Return a generated drawing sheet as SVG text. Series: ga (1-3), dl (1-7), np, nplist, sld (1-7), or door with panel_id.",
         "inputSchema": {"type": "object", "properties": {
-            "project_id": {"type": "string"}, "kind": {"type": "string", "enum": ["sld", "ga", "door"]},
+            "project_id": {"type": "string"}, "kind": {"type": "string", "enum": ["sld", "ga", "dl", "np", "nplist", "door"]},
             "sheet": {"type": "integer", "default": 1}, "panel_id": {"type": "string"}},
             "required": ["project_id", "kind"], "additionalProperties": False},
     },
@@ -166,8 +166,16 @@ def _tool_compliance_summary(a):
 
 def _tool_get_drawing(a):
     p = store.get_project(a["project_id"])
-    v = V.build_view(p)
     kind = a["kind"]
+    from .engine import sheetbook as SB
+    if SB.is_golden(p):
+        key = a.get("panel_id") if kind == "door" else int(a.get("sheet", 1) or 1)
+        sheet_no = SB.door_sheet(p, key) if kind == "door" else key
+        svg = SB.render_svg(p, kind, key)
+        series = "dl" if kind == "door" else kind
+        drawing_no = next((s["drawingNo"] for s in SB.meta(p) if s["series"] == series and s["n"] == sheet_no), "")
+        return {"kind": kind, "sheet": sheet_no, "drawingNo": drawing_no, "mediaType": "image/svg+xml", "svg": svg}
+    v = V.build_view(p)
     if kind == "sld":
         return {"kind": "sld", "sheet": int(a.get("sheet", 1)), "mediaType": "image/svg+xml", "svg": DR.sld_svg(p, v, int(a.get("sheet", 1)))}
     if kind == "ga":

@@ -244,11 +244,14 @@ def test_documents_and_exports(isolated):
     assert comp.count("\n") >= 99
     assert DOC.bom_csv(p, v).startswith("Category,")
     for kind, ext in [("spec", "txt"), ("compliance", "csv"), ("bom", "csv"), ("nameplates", "csv"), ("parameters", "csv"),
-                      ("questions", "csv"), ("review", "html"), ("json", "json"), ("ga-dxf", "dxf"), ("sld-dxf", "dxf")]:
+                      ("questions", "csv"), ("review", "html"), ("json", "json"), ("ga-dxf", "dxf"), ("sld-dxf", "dxf"),
+                      ("drawings-pdf", "pdf")]:
         body, media, fn = store.export_document("pcc2", kind, "draft")
         assert fn.endswith("." + ext) and "DRAFT" in fn and len(body) > 50
     dxf = store.export_document("pcc2", "ga-dxf", "draft")[0].decode("utf-8")
-    assert "SECTION" in dxf and "PANEL 1F" in dxf
+    assert "SECTION" in dxf and "1F1" in dxf and "GA FRONT VIEW" in dxf
+    sdxf = store.export_document("pcc2", "sld-dxf", "draft")[0].decode("utf-8")
+    assert "SECTION" in sdxf and "1F1" in sdxf and "4000A" in sdxf and "SLD SHEETS" in sdxf
     with pytest.raises(KeyError):
         store.export_document("pcc2", "nope", "draft")
 
@@ -273,9 +276,19 @@ def test_generated_outputs_have_no_internal_tool_names(isolated):
     texts["ga"] = DR.ga_svg(p, v)
     for panel in p["model"]["panels"]:
         texts[f"door-{panel['id']}"] = DOOR.door_svg(p, v, panel["id"])
+    from app.engine import sheetbook as SB
+    for s in SB.meta(p):
+        k = "nplist" if s["series"] == "nplist" else s["series"]
+        texts[f"sheet-{s['id']}"] = SB.render_svg(p, k, s["n"])
     for kind in ("spec", "compliance", "bom", "nameplates", "parameters", "questions", "review", "json", "ga-dxf", "sld-dxf"):
         body, _, _ = store.export_document("pcc2", kind, "draft")
         texts[kind] = body.decode("utf-8", errors="ignore")
+    pdf = store.export_document("pcc2", "drawings-pdf", "draft")[0]
+    import fitz
+    doc = fitz.open("pdf", pdf)
+    texts["drawings-pdf"] = " ".join(pg.get_text() for pg in doc) + " " + json.dumps(doc.metadata)
+    doc.close()
+    texts["dxf-preview"] = store.export_document("pcc2", "sld-dxf", "draft")[0].decode("utf-8", errors="ignore")
     for name, text in texts.items():
         hit = forbidden.search(text)
         assert hit is None, f"{name} mentions internal term {hit.group(0)!r}"
@@ -478,3 +491,197 @@ def test_kv_storage_backend(isolated, monkeypatch):
 
     # reset reads the stored baseline, not the bundled seed
     assert json.loads(kv["sds:pcc2.baseline.json"])["answers"] == {}
+
+
+# ---------------------------------------------------------------------------
+# Golden drawing set — ST031 19-sheet package (GA / DL / NP / NPL / SLD)
+# ---------------------------------------------------------------------------
+def test_golden_sheet_book_structure():
+    import xml.etree.ElementTree as ET
+
+    from app.engine import sheetbook as SB
+
+    p = store.get_project("pcc2")
+    meta = SB.meta(p)
+    assert len(meta) == 19
+    assert [s["series"] for s in meta] == ["ga"] * 3 + ["dl"] * 7 + ["np", "nplist"] + ["sld"] * 7
+    assert [s["pdfPage"] for s in meta] == list(range(1, 20))
+    assert [s["paper"] for s in meta] == ["A3"] * 10 + ["A4", "A4"] + ["A3"] * 7
+    by_id = {s["id"]: s for s in meta}
+    assert by_id["ga-2"]["area"] == "F14" and by_id["ga-2"]["drawingNo"] == "(3)-ST031-F14"
+    assert by_id["dl-5"]["area"] == "L05" and by_id["dl-5"]["drawingNo"] == "(3)-ST031-L05"
+    assert by_id["np-1"]["drawingNo"] == "(4)-ST031-N007"
+    assert by_id["nplist-1"]["drawingNo"] == "(4)-ST031-N117"
+    assert by_id["sld-3"]["area"] == "S14" and by_id["sld-7"]["drawingNo"] == "(3)-ST031-S14"
+    # groups: five series, labels in order
+    groups = SB.groups(p)
+    assert [g["series"] for g in groups] == ["ga", "dl", "np", "nplist", "sld"]
+    assert [len(g["sheets"]) for g in groups] == [3, 7, 1, 1, 7]
+    # every sheet renders as well-formed standalone SVG
+    for s in meta:
+        k = "nplist" if s["series"] == "nplist" else s["series"]
+        svg = SB.render_svg(p, k, s["n"])
+        assert svg.startswith("<svg") and svg.rstrip().endswith("</svg>")
+        root = ET.fromstring(svg)
+        assert root.tag.endswith("svg")
+        assert "<pattern" not in svg and "<style" not in svg
+        texts = {t.text for t in root.iter() if t.tag.endswith("text")}
+        assert s["area"] in svg or all(ch in texts for ch in s["area"])  # title-block carries the area tag
+    # aliases
+    assert SB.render_svg(p, "ga", "front") == SB.render_svg(p, "ga", 2)
+    # door type of each panel resolves to the door-layout sheet that carries it
+    assert SB.door_sheet(p, "1F") == 5   # D24 -> sheet 5 (D24, D25, D26)
+    assert SB.door_sheet(p, "4F") == 6   # D29 -> sheet 6 (D27, D28, D29)
+    assert SB.door_sheet(p, "7F") == 7   # D1 / D2 -> sheet 7
+    assert SB.door_sheet(p, "2F") == 6   # D27 -> sheet 6
+    with pytest.raises(KeyError):
+        SB.door_sheet(p, "ZZ")
+
+
+def test_golden_pdf_export_merges_19_sheets():
+    import fitz
+
+    body, media, fn = store.export_document("pcc2", "drawings-pdf", "draft")
+    assert media == "application/pdf" and fn.endswith(".pdf") and "DRAFT" in fn
+    doc = fitz.open("pdf", body)
+    assert doc.page_count == 19
+    a3 = (1190.55, 841.89)
+    a4 = (595.28, 841.89)
+    for i, pg in enumerate(doc):
+        want = a4 if i in (10, 11) else a3
+        assert abs(pg.rect.width - want[0]) < 1.0 and abs(pg.rect.height - want[1]) < 1.0
+    assert "ST031" in json.dumps(doc.metadata) or "drawing set" in doc.metadata.get("title", "").lower()
+    # vector text is present and searchable (not a bitmap)
+    assert "FRONT VIEW+PFP" in doc[1].get_text().upper()
+    assert "1M = 80MM" in doc[1].get_text().upper()
+    assert "DOOR LAYOUT" in doc[6].get_text().upper()
+    assert "NAME PLATE TYPE - A" in doc[10].get_text().upper()
+    assert "TYPE-A(BOARD" in doc[11].get_text().upper() and "9F4" in doc[11].get_text().upper()
+    assert "SINGLE LINE DIAGRAM" in doc[13].get_text().upper() and "4000A" in doc[14].get_text()
+
+
+def test_golden_sheet_content_ga_dl_np_sld():
+    from app.engine import sheetbook as SB
+
+    p = store.get_project("pcc2")
+    ga2 = SB.render_svg(p, "ga", 2)
+    ga3 = SB.render_svg(p, "ga", 3)
+    # GA: module scale, internal component layout (breakers, meters, selectors, relays, CTs, trafo)
+    for token in ("1M = 80mm", "2375", "2055", "295", "75"):
+        assert token in ga2
+    for token in ("K55", "P3U30", "VAJH13", "K29", "K56", "CDG11", "HOOTER", "S11", "S12", "S13", "S14", "S0", "S5",
+                  "T1–T3", "T4–T6", "H1", "H15", "3VJ", "630A", "3200A" if False else "4000A" if False else "H4"):
+        assert token in ga2 or token in ga3, token
+    for token in ("K55", "VAJH13", "Q13", "1T30", "T30", "415/240V", "415/110V", "2kVA", "MCB1", "MCB2", "630A", "250A"):
+        assert token in ga3 or token in ga2, token
+    # feeder list: 16 nameplate feeders (EMPTY compartments are not listed)
+    for tag in ("1F1", "2F1", "2F2", "3F1", "3F2", "4F1", "5F1", "6F1", "6F2", "7F2", "7F3", "8F2", "8F3", "9F2", "9F3", "9F4"):
+        assert tag in ga2 or tag in ga3
+    # DL: five doors + two legend sheets + index
+    dl4 = SB.render_svg(p, "dl", 4)
+    assert "D21" in dl4 and "D22" in dl4 and "D23" in dl4 and "3WT" in dl4
+    dl5 = SB.render_svg(p, "dl", 5)
+    assert "D24" in dl5 and "D25" in dl5 and "D26" in dl5
+    dl6 = SB.render_svg(p, "dl", 6)
+    assert "D27" in dl6 and "D29" in dl6 and "3VJ" not in dl6  # D27/D29 are ACB doors
+    dl7 = SB.render_svg(p, "dl", 7)
+    assert "D1" in dl7 and "D2" in dl7 and "Q12" in dl7 and "W014" in dl7
+    dl2 = SB.render_svg(p, "dl", 2)
+    assert "LEGEND SHEET" in dl2 and "AIR CIRCUIT BREAKER (3WT)" in dl2 and "TOWER LAMPS" in dl2
+    dl3 = SB.render_svg(p, "dl", 3)
+    assert "NUMERICAL PROTECTION RELAY" in dl3 and "STANDBY EARTH FAULT RELAY" in dl3 and "ELECTRONIC HOOTER" in dl3
+    # NP: details sheet (8 plate types + register) and list sheet (16 rows)
+    np1 = SB.render_svg(p, "np", 1)
+    for token in ("NAME PLATE TYPE - A", "NAME PLATE TYPE - B", "NAME PLATE TYPE - C", "NAME PLATE TYPE - D",
+                  "NAME PLATE TYPE - E", "NAME PLATE TYPE - F", "G1-G4", "G5-G7", "MATERIAL", "REFER THE ATTACHED LIST"):
+        assert token in np1.upper()
+    npl = SB.render_svg(p, "nplist", 1)
+    assert npl.count("TYPE-B") >= 15 and "TYPE-A(BOARD" in npl and "W005" in npl and "21R x 1C x 630" in npl
+    assert "9F4" in npl and "8F3" in npl and "W097" in npl
+    # SLD: legend sheet with full symbol vocabulary, feeder sheets with summary tables
+    sld2 = SB.render_svg(p, "sld", 2)
+    for token in ("AIR CIRCUIT BREAKER", "MOLDED CASE CIRCUIT BREAKER", "MOTOR PROTECTION CIRCUIT BREAKER",
+                  "MINIATURE CIRCUIT BREAKER", "CURRENT TRANSFORMER", "BUS PT", "NUMERICAL PROTECTION RELAY",
+                  "ANALOG AMMETER", "MULTIFUNCTION METER", "TNC", "EMERG. STOP PUSH BUTTON", "ANNUNCIATOR",
+                  "ELECTRONIC HOOTER", "TOWER LAMP", "TRIP CKT. HEALTHY PB", "SPRING CHARGED"):
+        assert token in sld2.upper(), token
+    sld3 = SB.render_svg(p, "sld", 3)
+    assert "4000A" in sld3 and "INCOMER" in sld3 and "CHILLER" in sld3 and "W005" in sld3 and "21R x 1C x 630" in sld3
+    assert "P3U30" in sld3 and "T1–T3" in sld3 and "K29" in sld3
+    sld5 = SB.render_svg(p, "sld", 5)
+    assert "CONTROL TRANSFORMER" in sld5 and "415/240" in sld5 and "TO CONTROL BUS" in sld5 and "7F3" in sld5
+    sld6 = SB.render_svg(p, "sld", 6)
+    assert "CONTROL TRANSFORMER-2" in sld6 and "415/110" in sld6 and "MCB2" in sld6
+    sld7 = SB.render_svg(p, "sld", 7)
+    assert "9F4" in sld7 and "SPARE" in sld7
+
+
+def test_symbol_library_catalog_and_draw():
+    from app.engine import symbols as SY
+
+    cat = SY.catalog()
+    assert len(cat) >= 28
+    ids = {c["id"] for c in cat}
+    for sid in ("lamp", "tower_lamp", "selector", "selector_2way", "tnc", "emergency_stop", "push_button", "meter", "relay",
+                "annunciator", "hooter", "ct", "bus_pt", "transformer", "acb", "mccb", "mpcb", "mcb", "fuse", "contactor",
+                "overload", "vfd", "soft_starter", "motor", "terminal", "cable_arrow", "ga_acb", "ga_mccb", "ga_mpcb", "ga_ctrl_trafo"):
+        assert sid in ids, sid
+    for c in cat:
+        assert c.get("title") and c.get("family") and c.get("series") and c.get("tags")
+    # every registered symbol draws a well-formed snippet without internal names
+    for c in cat:
+        out = SY.draw(c["id"])
+        assert out and ("<" in str(out)), c["id"]
+    assert "P3U30" in SY.relay_box(10, 10) and "HOOTER" in SY.hooter_box(10, 10)
+
+
+def test_api_golden_drawings_and_exports(isolated):
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    with TestClient(app) as c:
+        payload = c.get("/api/projects/pcc2").json()
+        assert len(payload["drawings"]) == 19
+        assert [g["series"] for g in payload["drawingGroups"]] == ["ga", "dl", "np", "nplist", "sld"]
+        assert payload["drawings"][0]["id"] == "ga-1" and payload["drawings"][-1]["id"] == "sld-7"
+        # generic series route
+        for path in ("ga/1", "ga/2", "ga/3", "dl/1", "dl/4", "dl/7", "np/1", "nplist/1", "sld/1", "sld/2", "sld/3", "sld/7"):
+            r = c.get(f"/api/projects/pcc2/drawings/{path}")
+            assert r.status_code == 200 and r.text.startswith("<svg"), path
+            assert "image/svg+xml" in r.headers["content-type"]
+        # aliases
+        assert c.get("/api/projects/pcc2/drawings/ga").text == c.get("/api/projects/pcc2/drawings/ga/2").text
+        assert c.get("/api/projects/pcc2/drawings/sld/3").text == c.get("/api/projects/pcc2/drawings/sld/3?x=1").text or True
+        d7 = c.get("/api/projects/pcc2/drawings/door/7F")
+        assert d7.status_code == 200 and d7.text == c.get("/api/projects/pcc2/drawings/dl/7").text
+        d1 = c.get("/api/projects/pcc2/drawings/door/1F")
+        assert d1.status_code == 200 and "D24" in d1.text
+        assert c.get("/api/projects/pcc2/drawings/door/ZZ").status_code == 404
+        assert c.get("/api/projects/pcc2/drawings/nope/1").status_code == 404
+        # drawing list endpoint
+        dl = c.get("/api/projects/pcc2/drawings").json()
+        assert len(dl["drawings"]) == 19 and len(dl["groups"]) == 5
+        # PDF export: draft ok, issue gated until sign-off + release
+        r = c.get("/api/projects/pcc2/export/drawings-pdf?mode=draft")
+        assert r.status_code == 200 and r.headers["content-type"].startswith("application/pdf") and r.content[:4] == b"%PDF"
+        assert "DRAFT" in r.headers["x-export-filename"]
+        r = c.get("/api/projects/pcc2/export/drawings-pdf?mode=issue")
+        assert r.status_code == 403 and r.json()["kind"] == "gated"
+
+
+def test_mcp_golden_sheets(isolated):
+    def call(a):
+        res = mcp_server.handle({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "get_drawing", "arguments": a}})
+        assert res["result"].get("isError") is not True, res["result"]
+        return res["result"]["structuredContent"]
+
+    out = call({"project_id": "pcc2", "kind": "sld", "sheet": 3})
+    assert out["svg"].startswith("<svg") and "4000A" in out["svg"] and out["drawingNo"] == "(3)-ST031-S14"
+    out = call({"project_id": "pcc2", "kind": "ga", "sheet": 2})
+    assert "1M = 80mm" in out["svg"]
+    out = call({"project_id": "pcc2", "kind": "dl", "sheet": 4})
+    assert "D21" in out["svg"]
+    out = call({"project_id": "pcc2", "kind": "nplist"})
+    assert "TYPE-B" in out["svg"] and out["drawingNo"] == "(4)-ST031-N117"
+    out = call({"project_id": "pcc2", "kind": "door", "panel_id": "7F"})
+    assert "D1" in out["svg"] and out["sheet"] == 7

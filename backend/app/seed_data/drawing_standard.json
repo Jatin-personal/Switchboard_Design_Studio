@@ -1,0 +1,204 @@
+{
+  "schema": "sds.drawing-standard/1.0",
+  "title": "ST031 drawing set standard — GA front view + PFP, door layout, nameplate details/list, single line diagram",
+  "reference": "UTILITY-PCT02-PCC02-EXIT ECR_GA_DL_NP_SLD_IT-110.pdf (19 sheets, issue 0 for approval)",
+  "set": "ST031",
+  "releaseDate": "08.10.2026",
+  "paper": {
+    "A3": [1680, 1188],
+    "A4": [1190, 1684],
+    "gridColumns": 10,
+    "gridRows": 5
+  },
+  "seriesOrder": ["ga", "dl", "np", "nplist", "sld"],
+  "series": {
+    "ga": {
+      "title": "General arrangement — front view + PFP",
+      "short": "Front view + PFP",
+      "prefix": "(3)",
+      "area": "F14",
+      "work": "SIEPAN 8PU-L4.5/F4.6",
+      "details": "FRONT VIEW+PFP",
+      "item": "110",
+      "sheetKinds": ["index", "front", "front"],
+      "pages": [["1F", "2F", "3F", "4F", "5F"], ["6F", "7F", "8F", "9F"]],
+      "planGroups": [["1F"], ["2F"], ["3F"], ["4F"], ["5F"], ["6F"], ["7F", "8F"], ["9F"]],
+      "depthLegend": {"SH 2": ["1,2,3"], "SH 3": ["6–9"]},
+      "notes": {
+        "SH 2": [
+          "IN ORDER TO OBTAIN THE SWITCHBOARD'S TOTAL DIMENSIONS, ADD 50MM TO THE LENGTH & TO THE DEPTH INDICATED. THIS IS ON ACCOUNT OF THE DOORS & SIDE COVERS OF THE SWITCHBOARD.",
+          "*** 1H7–1H9 TOWER LAMP SHALL BE MOUNTED ON TOP OF THE PANEL."
+        ],
+        "SH 3": []
+      }
+    },
+    "dl": {
+      "title": "Door layout",
+      "short": "Door layouts",
+      "prefix": "(3)",
+      "area": "L05",
+      "work": "SIEPAN-8PU",
+      "details": "DOOR LAYOUT",
+      "item": "10-120",
+      "sheetKinds": ["index", "legend", "legend", "doors", "doors", "doors", "doors"],
+      "sheets": [
+        {"kind": "index"},
+        {"kind": "legend", "part": 1},
+        {"kind": "legend", "part": 2},
+        {"kind": "doors", "doors": ["D21", "D22", "D23"]},
+        {"kind": "doors", "doors": ["D24", "D25", "D26"]},
+        {"kind": "doors", "doors": ["D27", "D28", "D29"]},
+        {"kind": "doors", "doors": ["D1", "D2"]}
+      ],
+      "note": "NOTE: THIS IS ONLY A SCHEMATIC NOT-TO-SCALE REPRESENTATION OF DOOR TO INDICATE THE EQUIPMENT MOUNTED THEREON. THE ACTUAL MOUNTING POSITION ARE SUBJECT TO CHANGE DURING DETAILED DESIGN",
+      "towerNote": "*** 1H7–1H9 & 2H7–2H9 TOWER LAMP SHALL BE MOUNTED ON TOP OF THE PANEL line as requested."
+    },
+    "np": {
+      "title": "Nameplate details",
+      "short": "Nameplate details",
+      "prefix": "(4)",
+      "area": "N007",
+      "work": "SIEPAN 8PU-L4.5/F4.6/T3.5",
+      "details": "NAMEPLATE DETAILS",
+      "item": "10-120",
+      "pages": 1
+    },
+    "nplist": {
+      "title": "Nameplate list",
+      "short": "Nameplate list",
+      "prefix": "(4)",
+      "area": "N117",
+      "work": "SIEPAN 8PU-L4.5/F4.6",
+      "details": "NAMEPLATE LIST",
+      "item": "110",
+      "pages": 1
+    },
+    "sld": {
+      "title": "Single line diagram",
+      "short": "Single line diagram",
+      "prefix": "(3)",
+      "area": "S14",
+      "work": "SIEPAN 8PU-L4.5/F4.6",
+      "details": "SINGLE LINE DIAGRAM",
+      "item": "110",
+      "sheetKinds": ["index", "legend", "feeders", "feeders", "feeders", "feeders", "feeders"],
+      "pages": [
+        ["1F1", "2F1", "2F2"],
+        ["3F1", "3F2", "4F1", "5F1"],
+        ["6F1", "6F2", "7F2", "7F3"],
+        ["8F2", "8F3", "9F2", "9F3"],
+        ["9F4"]
+      ],
+      "columns": [3, 4, 4, 4, 4],
+      "legendTitle": "LEGEND SHEET FOR SINGLE LINE DIAGRAM"
+    }
+  },
+  "doors": {
+    "D21": {
+      "feederTypes": "1003,1004",
+      "breaker": "3WT",
+      "style": "full",
+      "lamps": ["H1", "H0", "H4", "H5", "H6", "H7", "H8", "H9", "H10", "H11", "H12", "H13", "H14", "H15", "S0"],
+      "lamps2": [],
+      "meters": ["P1", "P4", "P21"],
+      "selectors": ["S11", "S12", "S13"],
+      "relayCols": [["K55", "K56"], ["K21"], ["K29"]]
+    },
+    "D22": {
+      "feederTypes": "1113,1112",
+      "breaker": "3WT",
+      "style": "full",
+      "lamps": ["H1", "H0", "H4", "H5", "H6", "3H7", "3H8", "3H9", "4H7", "4H8", "4H9", "H10", "H11", "H12", "H13", "H14", "H15", "S0"],
+      "lamps2": [],
+      "meters": ["P1", "P21"],
+      "selectors": ["S11", "S15", "S13"],
+      "relayCols": [["K55", "K21"], ["H21"], []]
+    },
+    "D23": {
+      "feederTypes": "1009–1013",
+      "breaker": "3WT",
+      "style": "full",
+      "lamps": ["H1", "H0", "H4", "H5", "H6", "H7", "H8", "H9", "H10", "H11", "H12", "H13", "H14", "H15", "S0"],
+      "lamps2": [],
+      "meters": ["P1", "P4", "P21"],
+      "selectors": ["S11", "S12", "S13"],
+      "relayCols": [["K55", "K56"], ["K21"], ["K29"]]
+    },
+    "D24": {
+      "feederTypes": "1002",
+      "breaker": "3WT",
+      "style": "full",
+      "lamps": ["H1", "H0", "H4", "H5", "H6", "H7", "H8", "H9", "H10", "H11", "H12", "H13", "H14", "H15", "S0"],
+      "lamps2": [],
+      "meters": ["P1", "P4", "P21"],
+      "selectors": ["S11", "S12", "S13"],
+      "relayCols": [["K55", "K56"], ["K21", "K29"], ["H21"]]
+    },
+    "D25": {
+      "feederTypes": "1001",
+      "breaker": "3WA",
+      "style": "full",
+      "lamps": ["H1", "H0", "H4", "H5", "H6", "H7", "H8", "H9", "H10", "H11", "H12", "H13", "H14", "H15", "S0"],
+      "lamps2": [],
+      "meters": ["P1", "P4", "P21"],
+      "selectors": ["S11", "S12", "S13"],
+      "relayCols": [["K55", "K56"], ["K21"], ["K29"]]
+    },
+    "D26": {
+      "feederTypes": "1000",
+      "breaker": "3WA",
+      "style": "full",
+      "lamps": ["H1", "H0", "H4", "H5", "H6", "H7", "H8", "H9", "H10", "H11", "H12", "H13", "H14", "H15", "S0"],
+      "lamps2": [],
+      "meters": ["P1", "P4", "P21"],
+      "selectors": ["S11", "S12", "S13"],
+      "relayCols": [["K55", "K56"], ["K21"], ["K29"]]
+    },
+    "D27": {
+      "feederTypes": "1014,1016,1018,1020",
+      "breaker": "3WT",
+      "style": "full",
+      "lamps": ["H1", "H0", "H4", "H5", "H6", "H10", "H11"],
+      "lamps2": ["S5", "S0"],
+      "meters": ["P1"],
+      "selectors": ["S11"],
+      "relayCols": []
+    },
+    "D28": {
+      "feederTypes": "1019,1015",
+      "breaker": "3WT",
+      "style": "full",
+      "lamps": ["H1", "H0", "H4", "H5", "H6", "H10", "H11"],
+      "lamps2": ["S5", "S0"],
+      "meters": ["P1"],
+      "selectors": ["S11"],
+      "relayCols": []
+    },
+    "D29": {
+      "feederTypes": "1022,1021",
+      "breaker": "3WT",
+      "style": "full",
+      "lamps": ["H1", "H0", "H4", "H5", "H6", "H10", "H11"],
+      "lamps2": ["S5", "S0"],
+      "meters": ["P1"],
+      "selectors": ["S11"],
+      "relayCols": []
+    },
+    "D1": {
+      "feederTypes": "6010–6013,6016,6017,6011A,6012A",
+      "breaker": "3VJ",
+      "style": "mccb",
+      "wiring": "W014",
+      "lamps": ["H1", "H0", "H4"],
+      "meters": ["P1"],
+      "selectors": ["S11"]
+    },
+    "D2": {
+      "feederTypes": "6800,6801",
+      "breaker": "3RV",
+      "style": "trafo",
+      "wiring": "W014",
+      "lamps": ["H1", "H0", "H4"]
+    }
+  }
+}

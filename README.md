@@ -90,12 +90,23 @@ backend/
       view.py           computed view for the curated pcc2 template
       generic_view.py   computed view for new/provisional projects
       extraction.py     PDF/XLSX/TXT readers, 18 regex rules, load-list parser, questions, starter model builder
-      drawings.py       SLD sheets, GA front view, door wrappers, 3D scene data (SVG generated server-side)
+      drawings.py       generic SLD sheets, GA front view, door wrappers, 3D scene data (SVG generated server-side)
       door.py           door layout in mm (shared by door SVG and three.js emulator)
+      drafting.py       A3 / A4 sheet furniture (frames, grid, copyright, title blocks) + drafting primitives
+      symbols.py        ST031 symbol & component library (catalogue, draw(id), SLD / DL / GA glyphs)
+      golden_common.py  sheet metadata context, index body, feeder / CT / rating helpers, drawing-standard loader
+      golden_ga.py      GA series — index + 2 front-view / PFP sheets with internal component layout
+      golden_ga_detail.py  compartment layouts (ACB full/compact/narrow, MCCB, control transformer)
+      golden_dl.py      DL series — index, 2 legend sheets, 4 door-layout sheets (D21–D29, D1/D2)
+      golden_np.py      NP / NPL series — nameplate details (N007) and nameplate list (N117)
+      golden_sld.py     SLD series — index, legend sheet, 5 feeder sheets with summary tables
+      sheetbook.py      unified 19-sheet book: meta(), groups(), door_sheet(), render_svg(), pdf_bytes()
       documents.py      spec, compliance/BOM/nameplate/parameter/question CSVs, review sheet HTML, DRAFT/ISSUED banner
-      dxf_export.py     ezdxf R2010 GA + SLD DXF export (internal exporter ids renamed to neutral SDS tags)
-    seed_data/          pcc2.json (curated demo), compliance_base.json (parsed 99-row matrix)
-    tests/test_studio.py  18 pytest tests
+      dxf_export.py     R2010 DXF export — golden GA/SLD sheets at A3 1:1 for data-set projects, generic layout otherwise
+    seed_data/          pcc2.json (curated demo), compliance_base.json (parsed 99-row matrix),
+                        drawing_standard.json (ST031 set, sheet areas, door schedule, pages, legend wording)
+    tests/test_studio.py  24 pytest tests
+docs/                   DRAWING_STANDARD.md (19-sheet drawing standard), SYMBOL_LIBRARY.md (symbol catalogue)
   data/projects/        local dev project JSON + baseline (gitignored)
 requirements-dev.txt    -r backend/requirements.txt + pytest + httpx (local only)
 run.sh                  local launcher (web + API, or --mcp for stdio)
@@ -121,7 +132,7 @@ Design decisions worth knowing:
 | --- | --- | --- |
 | GET | `/api/health` | liveness |
 | GET / POST | `/api/projects` | list / create (multipart `name`, `requirement`, `files`) |
-| GET | `/api/projects/{pid}` | `{project, view, drawings}` — full computed payload |
+| GET | `/api/projects/{pid}` | `{project, view, drawings, drawingGroups}` — full computed payload (19 sheet descriptors) |
 | POST | `/api/projects/{pid}/reset` | restore R0 baseline |
 | GET | `/api/projects/{pid}/scene` | 3D emulator scene data |
 | POST | `…/questions/{qid}/answer` · `…/clear` | record / clear engineer answer |
@@ -130,9 +141,11 @@ Design decisions worth knowing:
 | POST | `…/issue` · `…/withdraw-issue` | release / withdraw client issue |
 | POST | `…/levers/{key}` · `…/levers` | set one or many simulator levers |
 | POST | `…/model/action` | `swap_rating` · `add_spare` · `remove_spare` · `move_feeder` · `reset_project` |
-| GET | `…/drawings/sld/{sheet}` · `…/drawings/ga` · `…/drawings/door/{panel_id}` | SVG drawings |
+| GET | `…/drawings/{series}/{n}` | SVG sheet: `series` = `ga` (1–3) · `dl` (1–7) · `np` (1) · `nplist` (1) · `sld` (1–7) |
+| GET | `…/drawings/sld/{n}` · `…/drawings/ga` · `…/drawings/door/{panel_id}` | aliases: SLD sheet, GA front view (SH 2), door-layout sheet for the panel's door type |
+| GET | `…/drawings` | sheet list + grouped metadata (19 sheets: GA 3, DL 7, NP 2, SLD 7) |
 | GET | `…/documents/spec?issued=` · `…/documents/review?issued=` | text specification, HTML review sheet |
-| GET | `…/export/{kind}?mode=draft\|issue` | kinds: `spec`, `compliance`, `bom`, `nameplates`, `parameters`, `questions`, `review`, `json`, `ga-dxf`, `sld-dxf` |
+| GET | `…/export/{kind}?mode=draft\|issue` | kinds: `spec`, `compliance`, `bom`, `nameplates`, `parameters`, `questions`, `review`, `json`, `drawings-pdf` (19-sheet A3/A4 PDF), `ga-dxf`, `sld-dxf` |
 | POST | `…/assistant` | optional Claude helper (reports not configured without a key) |
 | POST | `/api/mcp` | remote JSON-RPC 2.0 tool endpoint (see below) |
 

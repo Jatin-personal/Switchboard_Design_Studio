@@ -26,6 +26,7 @@ from . import store
 from .engine import calculations as C
 from .engine import documents as DOC
 from .engine import drawings as DR
+from .engine import sheetbook as SB
 from .engine import view as V
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent  # backend/
@@ -52,7 +53,7 @@ def err(status: int, message: str, kind: str = "error"):
 def _full(pid: str) -> Dict[str, Any]:
     project = store.get_project(pid)
     view = V.build_view(project)
-    return {"project": project, "view": view, "drawings": DR.sld_meta(project)}
+    return {"project": project, "view": view, "drawings": SB.meta(project), "drawingGroups": SB.groups(project)}
 
 
 def _catch(fn):
@@ -238,32 +239,51 @@ async def api_model_action(pid: str, request: Request):
 
 
 # ---------------------------------------------------------------------------
-# Drawings (SVG / JSON)
+# Drawings (SVG) — unified sheet book: ga | dl | np | nplist | sld
 # ---------------------------------------------------------------------------
-@app.get("/api/projects/{pid}/drawings/sld/{sheet}")
-def api_sld(pid: str, sheet: int):
-    def run():
-        project = store.get_project(pid)
-        view = V.build_view(project)
-        return Response(DR.sld_svg(project, view, max(1, min(3, sheet))), media_type="image/svg+xml")
-    return _catch(run)
+def _svg_response(project, kind, key):
+    svg = SB.render_svg(project, kind, key)
+    return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/projects/{pid}/drawings/ga")
-def api_ga(pid: str):
+def api_ga(pid: str, sheet: Optional[str] = None):
+    """GA front view (alias for the second sheet of the GA series: /drawings/ga/2)."""
     def run():
-        project = store.get_project(pid)
-        view = V.build_view(project)
-        return Response(DR.ga_svg(project, view), media_type="image/svg+xml")
+        return _svg_response(store.get_project(pid), "ga", sheet if sheet is not None else "front")
     return _catch(run)
 
 
 @app.get("/api/projects/{pid}/drawings/door/{panel_id}")
 def api_door(pid: str, panel_id: str):
+    """Door layout sheet carrying the panel's door type (alias for /drawings/dl/{n})."""
+    def run():
+        return _svg_response(store.get_project(pid), "door", panel_id)
+    return _catch(run)
+
+
+@app.get("/api/projects/{pid}/drawings/sld/{sheet}")
+def api_sld(pid: str, sheet: str):
+    def run():
+        return _svg_response(store.get_project(pid), "sld", sheet)
+    return _catch(run)
+
+
+@app.get("/api/projects/{pid}/drawings/{kind}/{key}")
+def api_drawing(pid: str, kind: str, key: str):
+    """Any sheet of the drawing set: series in ga | dl | np | nplist | sld, sheet number (or panel id for door)."""
+    def run():
+        if kind not in ("ga", "dl", "np", "nplist", "sld"):
+            raise KeyError(f"Unknown drawing series '{kind}'")
+        return _svg_response(store.get_project(pid), kind, key)
+    return _catch(run)
+
+
+@app.get("/api/projects/{pid}/drawings")
+def api_drawings(pid: str):
     def run():
         project = store.get_project(pid)
-        view = V.build_view(project)
-        return Response(DR.door_svg(project, view, panel_id), media_type="image/svg+xml")
+        return {"drawings": SB.meta(project), "groups": SB.groups(project)}
     return _catch(run)
 
 
@@ -290,7 +310,7 @@ def api_review(pid: str, issued: bool = False):
     return _catch(run)
 
 
-EXPORT_KINDS = {"spec", "compliance", "bom", "nameplates", "parameters", "questions", "review", "json", "ga-dxf", "sld-dxf"}
+EXPORT_KINDS = {"spec", "compliance", "bom", "nameplates", "parameters", "questions", "review", "json", "ga-dxf", "sld-dxf", "drawings-pdf"}
 
 
 @app.get("/api/projects/{pid}/export/{kind}")

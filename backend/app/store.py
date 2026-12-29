@@ -784,4 +784,8 @@ def export_document(pid, kind, mode="draft"):
             return DXF.ga_dxf(project, view).encode("utf-8"), "application/dxf", export_filename(project, "ga-front-view", "dxf")
         if kind == "sld-dxf":
             return DXF.sld_dxf(project, view).encode("utf-8"), "application/dxf", export_filename(project, "sld", "dxf")
+        if kind == "drawings-pdf":
+            from .engine import sheetbook as SB
+            set_no = SB.G.standard().get("set", "ST031")
+            return SB.pdf_bytes(project), "application/pdf", export_filename(project, f"drawing-set-{set_no}", "pdf")
         raise KeyError(f"Unknown export kind '{kind}'")
