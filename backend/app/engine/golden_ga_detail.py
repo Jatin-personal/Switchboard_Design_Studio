@@ -150,7 +150,9 @@ def _acb_compact(out, f, door, x0, y0, x1, y1, tall):
 
 def _mccb(out, f, door, x0, y0, x1, y1):
     w, h = x1 - x0, y1 - y0
-    small = h < 100
+    # the 8M tier is 122 units tall (7F2 / 8F2); any shorter tier uses the compact 5M layout
+    # so the meter and selector stay inside their own compartment
+    small = h < 122
     lamps = [c for c in door.get("lamps", []) if c.startswith("H")]
     if small:
         # 9F2–9F4 (5M tier): 126 x 76

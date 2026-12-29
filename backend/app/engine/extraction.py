@@ -43,11 +43,14 @@ def read_upload(name: str, data: bytes):
         for si, ws in enumerate(wb.worksheets):
             lines = []
             for r_i, row in enumerate(ws.iter_rows(values_only=True)):
-                vals = [(f"{chr(64 + c_i) if c_i < 26 else 'A' + chr(64 + c_i - 26)}{r_i + 1}: {v}" if v is not None else "")
-                        for c_i, v in enumerate(row, start=1)]
-                vals = [v for v in vals if v]
-                if vals:
-                    lines.append(" | ".join(vals))
+                # keep empty cells as empty slots so column positions survive into the
+                # load-list parser (a dropped blank cell would shift every later column)
+                cells = [f"{chr(64 + c_i) if c_i < 26 else 'A' + chr(64 + c_i - 26)}{r_i + 1}: {v}" if v is not None and str(v).strip() != "" else ""
+                         for c_i, v in enumerate(row, start=1)]
+                while cells and cells[-1] == "":
+                    cells.pop()
+                if any(cells):
+                    lines.append(" | ".join(cells))
             pages.append({"page": si + 1, "sheet": ws.title, "text": "\n".join(lines)})
         return pages
     if lower.endswith((".txt", ".md", ".csv", ".json", ".log")):
@@ -96,7 +99,10 @@ RULES = [
     {"key": "auxVoltage", "category": "Auxiliary supply", "label": "Auxiliary supply voltage", "unit": "V AC", "type": "int", "required": False,
      "patterns": [r"auxiliary[^\n]{0,45}?(\d{3})\s*V\s*AC", r"aux\.?\s*power\s*supply[^\n]{0,45}?(\d{3})\s*V\s*AC"]},
     {"key": "mainBusbar", "category": "Busbars", "label": "Main busbar", "unit": "", "type": "text", "required": False,
-     "patterns": [r"(?:busbar|bus\s*bar)[^\n]{0,40}?(\d\s*[x×]\s*\d\s*[x×]\s*\d{2,3}\s*[x×]\s*\d{1,2})"]},
+     "patterns": [r"(?<!earth )(?<!aux )(?:busbar|bus\s*bar)[^\n]{0,40}?(\d\s*[x×]\s*\d\s*[x×]\s*\d{2,3}\s*[x×]\s*\d{1,2})",
+                  r"(?<!earth )(?<!aux )(?:busbar|bus\s*bar)[^\n]{0,40}?((?:(?:ALUMINIUM|ALUMINUM|COPPER|AL|CU)\s+)?\d{1,2}\s*[x×]\s*\d{1,3}\s*[x×]\s*\d{1,2})(?!\d)"]},
+    {"key": "earthBusbar", "category": "Busbars", "label": "Earth busbar", "unit": "", "type": "text", "required": False,
+     "patterns": [r"earth\s*(?:busbar|bus\s*bar)[^\n]{0,40}?((?:(?:ALUMINIUM|ALUMINUM|COPPER|AL|CU)\s+)?\d{1,2}\s*[x×]\s*\d{1,3}\s*[x×]\s*\d{1,2})(?!\d)"]},
     {"key": "incomerRatingA", "category": "Feeders", "label": "Incomer breaker rating", "unit": "A", "type": "int", "required": False,
      "patterns": [r"incomer[^\n]{0,45}?(\d{3,4})\s*A\b"]},
 ]
@@ -469,6 +475,32 @@ def _standard_busbar(flc, incomer_a=None):
     return max(base, incomer_a or 0)
 
 
+def _bus_material(text):
+    """'Aluminium 2 x 80 x 10' -> 'Aluminium'; unknown -> 'TBC'."""
+    t = str(text or "").upper()
+    if "ALUM" in t:
+        return "Aluminium"
+    if "COPPER" in t or re.search(r"\bCU\b", t):
+        return "Copper"
+    return "TBC"
+
+
+def _bars_per_phase(text):
+    """Leading count of 'Aluminium 2 x 80 x 10' or '2 x 2 x 160 x 10' -> bars per phase (default 2)."""
+    nums = [int(x) for x in re.findall(r"\d+", str(text or ""))]
+    if len(nums) >= 4:
+        return nums[0] * nums[1]
+    if len(nums) == 3:
+        return nums[0] if nums[0] in (1, 2, 3) else 2
+    return 2
+
+
+def _first_num(text, pattern):
+    """First captured integer of `pattern` in `text` (None when absent)."""
+    m = re.search(pattern, str(text or ""), flags=re.IGNORECASE)
+    return int(m.group(1)) if m else None
+
+
 def build_project_from_extraction(ext, name, requirement):
     def val(key, default=None):
         p = next((p for p in ext["parameters"] if p["key"] == key and p["status"] == "found"), None)
@@ -485,9 +517,11 @@ def build_project_from_extraction(ext, name, requirement):
 
     import math
     producers = []
+    inc_row = next((f for f in ext.get("feedersParsed", []) if f.get("isIncomer")), None) or {}
     if kva:
         producers.append({"description": "INCOMER", "loadKva": kva, "loadA": None, "ratingA": incomer_a, "breaker": "ACB",
-                          "ct": f"{incomer_a}/5 A" if incomer_a else None, "cable": None, "spare": False, "isIncomer": True})
+                          "ct": (f"{incomer_a}/5 A" if incomer_a else None) or inc_row.get("ct"),
+                          "cable": inc_row.get("cable") or None, "spare": False, "isIncomer": True})
     out = [dict(f) for f in ext.get("feedersParsed", []) if not f["isIncomer"]]
     if not out:
         # no load list -> a single provisional spare feeder so the starter board is not empty
@@ -583,10 +617,10 @@ def build_project_from_extraction(ext, name, requirement):
             "ratedVoltageV": voltage, "voltageTolerancePct": 10, "frequencyHz": freq, "frequencyTolerancePct": 5,
             "phases": 3, "wires": 3, "neutral": val("neutral", "TBC"), "insulationVoltageV": None,
             "powerFreqWithstandKV": None, "impulseWithstandKV": None, "faultLevelKA": fault, "faultDurationS": duration,
-            "ambientInstructionC": None, "ambientSpecC": None, "altitudeM": val("altitude", 1000), "humidityPct": val("humidity", None),
+            "ambientInstructionC": val("ambient", None), "ambientSpecC": val("ambient", None), "altitudeM": val("altitude", 1000), "humidityPct": val("humidity", None),
             "ipAbove1600": ip or "TBC", "ipUpTo1600": ip or "TBC", "ratedCurrentA": _standard_busbar(kva and C.transformer_flc(kva, voltage), incomer_a),
             "incomerRatedA": incomer_a, "transformerKva": kva, "transformerVoltageV": voltage, "voltageFactorC": 1.05,
-            "internalArcKA": None, "internalArcMs": None,
+            "internalArcKA": _first_num(val("internalArc"), r"(\d{2})\s*kA"), "internalArcMs": _first_num(val("internalArc"), r"(\d{2,3})\s*m\s?s"),
         },
         "standards": ["IEC 61439-1/-2 (to be confirmed)"],
         "construction": {
@@ -598,10 +632,10 @@ def build_project_from_extraction(ext, name, requirement):
             "paintInside": "TBC", "paintOutside": "TBC", "shippingReqMm": [2400, 3000],
         },
         "busbars": {
-            "main": {"material": "TBC", "configuration": val("mainBusbar", "TBC"), "ratingA": None, "shortTimeKA": fault, "durationS": duration,
+            "main": {"material": _bus_material(val("mainBusbar")), "configuration": val("mainBusbar", "TBC") or "TBC", "ratingA": None, "shortTimeKA": fault, "durationS": duration,
                      "tempRiseK": 45, "tempRiseRefAmbientC": None, "clearancePhasePhaseMm": None, "clearancePhaseEarthMm": None,
-                     "specMinClearanceMm": None, "lengthMm": total_w, "barsPerPhase": 2},
-            "earth": {"material": "TBC", "configuration": "TBC", "shortTimeKA": fault, "durationS": duration, "location": "TBC", "extension": "TBC"},
+                     "specMinClearanceMm": None, "lengthMm": total_w, "barsPerPhase": _bars_per_phase(val("mainBusbar"))},
+            "earth": {"material": _bus_material(val("earthBusbar")), "configuration": val("earthBusbar", "TBC") or "TBC", "shortTimeKA": fault, "durationS": duration, "location": "TBC", "extension": "TBC"},
             "aux": {"material": "Copper", "configuration": "TBC", "ratingA": 100, "circuits": "TBC", "specMinimum": "TBC"},
         },
         "auxSupply": {"voltage240": "TBC", "voltage110": "TBC", "source": "TBC", "changeover": "TBC", "transformers": [],

@@ -44,6 +44,13 @@
    "source": "Iteration review — unknown values",
    "lesson": "A new project drawn from a partial requirement shows TBC wherever the model has no value (ratings, busbar, cable, item); never borrow the sample project's numbers, title-block item or work name.",
    "applied": "golden_common.py (rating_text / feeder_type_label / sheet_meta_vals), golden_ga.py, golden_sld.py, golden_np.py"
+  },
+  {
+   "id": "IT-07",
+   "at": "2026-12-29",
+   "source": "New-requirement test — ETP MCC panel (1600 kVA, 2500 A incomer, 6 loaded + 4 spare feeders)",
+   "lesson": "A load-list spreadsheet must keep its blank cells in place so rating, breaker type, CT, quantity and cable stay in the right columns; main and earth busbar size/material from the requirement reach the model and the SLD busbar legend / GA cable-entry table; a board wider than 4400 mm splits across front-view GA sheets and carries the cumulative width forward; MCCB tiers shorter than 8 modules use the compact layout so meters stay inside their compartment.",
+   "applied": "extraction.py (read_upload xlsx cells, mainBusbar / earthBusbar rules), golden_ga.py (4400 mm page split, _cum_before, _fmt_bus, cable-opening note), golden_ga_detail.py (_mccb tier height), golden_sld.py (_bus_text, CT / bus-PT text), store.py (mainBusbar answer updates the model)"
   }
  ],
  "answers": [],

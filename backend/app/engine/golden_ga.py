@@ -47,10 +47,11 @@ def ga_pages(project):
         covered = {pid for pg in pages for pid in pg}
         if pages and all(pages) and covered == set(ids):
             return pages
-    # generic: split the board into front-view sheets of ~4700 mm (1:1.9 scale fits the A3 frame)
+    # generic: split the board into front-view sheets of up to 4400 mm — the width of the
+    # sample's first sheet (1000 + 4 x 850), which ends just before the right-hand column
     out, cur, w = [], [], 0
     for p in panels:
-        if cur and w + p["widthMm"] > 4700:
+        if cur and w + p["widthMm"] > 4400:
             out.append(cur)
             cur, w = [], 0
         cur.append(p["id"])
@@ -362,10 +363,11 @@ def _front_page(project, view, page_ids, sheet_no, total, conf):
 def _cum_before(project, panels, page_ids, conf):
     """Cumulative board width before this page (from the leading 'CUM. WIDTH' value)."""
     first = page_ids[0]
-    if first in ("1F",):
-        return 0
-    if first in ("6F",):
-        return 4400
+    if G.is_pcc2(project):
+        if first in ("1F",):
+            return 0
+        if first in ("6F",):
+            return 4400
     # generic: sum widths of panels that appear on earlier GA pages
     pages = ga_pages(project)
     cum = 0
@@ -495,9 +497,10 @@ def _plan_view(project, page_panels, page_ids, groups, pmap, sheet_no):
         # cable opening marker inside the 4th group's hatched block
         cx, cy = (a4 + b4) / 2 + 6, (ht + hb) / 2 + 10
         out.append(C(cx, cy, 2.6, 0.8, fill="#000"))
-        out.append(L(cx, cy, cx - 14, ht - 26, 0.5))
-        out.append(L(cx - 14, ht - 26, cx - 44, ht - 26, 0.5))
-        out.append(T(cx - 44, ht - 30, "CABLE OPENING", 9.0))
+        # label kept below the top dimension chain so it never collides with the chain figures
+        out.append(L(cx, cy, cx - 14, ht - 13, 0.5))
+        out.append(L(cx - 14, ht - 13, cx - 44, ht - 13, 0.5))
+        out.append(T(cx - 44, ht - 15, "CABLE OPENING", 9.0))
         out.append(L(a4, ht - 10, a4, top, 0.5))
     return "".join(out)
 
@@ -518,7 +521,9 @@ def _fmt_bus(config):
         return "TBC"
     nums = re.findall(r"\d+", str(config or ""))
     if len(nums) >= 4:
-        return "X".join(nums[:4])
+        return "X".join(nums[:4])          # 2 x 2 x 160 x 10  -> 2X2X160X10
+    if len(nums) == 3:
+        return "X".join(nums[:3])          # 2 x 80 x 10       -> 2X80X10
     return str(config or "").upper().replace(" ", "").replace("×", "X")
 
 

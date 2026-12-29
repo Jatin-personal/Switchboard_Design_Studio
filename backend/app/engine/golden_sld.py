@@ -241,6 +241,24 @@ def _bus_tap(x, y):
             + L(x - 3.6, y + 3.6, x + 3.6, y - 3.6, 0.7) + _phase_marks(x, y + 20))
 
 
+def _bus_text(project):
+    """Busbar legend line under the busbar: sample text for Item 110, model values otherwise."""
+    if G.is_pcc2(project):
+        return BUS_TEXT
+    m = project.get("model", {})
+    r = m.get("ratings") or {}
+    b = (m.get("busbars") or {}).get("main") or {}
+    v = r.get("ratedVoltageV") or 415
+    a = r.get("ratedCurrentA") or r.get("incomerRatedA")
+    hz = r.get("frequencyHz") or 50
+    fk, dur = r.get("faultLevelKA"), r.get("faultDurationS")
+    mat = str(b.get("material") or "").upper()
+    mat_s = "AL" if "ALUM" in mat else ("CU" if "COPPER" in mat else "TBC")
+    a_s = f"{int(a)}A" if a else "TBC"
+    fk_s = f"{G._fmt_num(fk)}KA FOR {G._fmt_num(dur)} SEC" if fk else "FAULT TBC"
+    return f"{v}V AC ,{a_s}, 3PH,3W,{hz}HZ,{fk_s},{mat_s}"
+
+
 def _drop_line(x, bus_y, y_end=587.0, arrow=True):
     s = [L(x, bus_y, x, y_end, 1.1)]
     if arrow:
@@ -293,8 +311,14 @@ def _compact_cluster(x, f, full=False):
     return "".join(o)
 
 
-def _full_cluster(x, f):
-    """Incomer (1F1) full metering / protection cluster (golden SH3)."""
+def _full_cluster(x, f, project=None):
+    """Incomer (1F1) full metering / protection cluster (golden SH3).
+
+    The sample's fixed CT / bus-PT text is used for the Item 110 data set; other
+    boards show their own CT ratio (from the incomer CT) and the standard bus-PT
+    wording from the SLD legend.
+    """
+    sample = project is None or G.is_pcc2(project)
     o = []
     # lamps: four rows of four + fifth lamp on the last row
     cols = [x + 60.0, x + 112.4, x + 164.7, x + 216.5]
@@ -330,12 +354,14 @@ def _full_cluster(x, f):
     o.append(SY.relay_box(x + 110.4, 506.9, 39.8, 24.0, code="K56", model="CDG11", code_size=8.6, model_size=8.0))
     # bus PT glyph at x+244 (two overlapping circles)
     o.append(SY.bus_pt(x + 244.0, 489.6, 14.4))
-    for i, ln in enumerate(("T21–T23", "3:4000/5A", "10 VA", "CL-1,")):
+    pt_lines = ("T21–T23", "3:4000/5A", "10 VA", "CL-1,") if sample else ("T21–T23", "415/√3 / 110/√3 V", "SINGLE CORE", "CL 1/3P")
+    for i, ln in enumerate(pt_lines):
         o.append(T(x + 225.0, 493.0 + i * 15.2, ln, 8.6, "end"))
-    # CT labels for the two cores
+    # CT labels for the two cores (protection core shares the incomer CT primary)
     o.append(_ct_text(x, f, y0=387.0))
+    _head, ratio = G.ct_label(f)
     o.append(T(x - 47.0, 498.0, "T4–T6", 8.6, "start"))
-    o.append(T(x - 59.0, 510.0, "3:4000/5A", 8.6, "start"))
+    o.append(T(x - 59.0, 510.0, "3:4000/5A" if sample else ratio, 8.6, "start"))
     o.append(T(x - 39.0, 524.0, "10 VA", 8.6, "start"))
     o.append(T(x - 31.0, 541.0, "Cl-5P10", 8.6, "start"))
     return "".join(o)
@@ -348,7 +374,7 @@ def _rating_label(f):
     return f"{int(r)}A"
 
 
-def _draw_drop(o, x, f, bus_y, full_cluster=False):
+def _draw_drop(o, x, f, bus_y, full_cluster=False, project=None):
     is_trafo = (f.get("type") == "CT")
     o.append(_drop_line(x, bus_y, 587.0, arrow=not is_trafo))
     o.append(_bus_tap(x, bus_y))
@@ -362,7 +388,7 @@ def _draw_drop(o, x, f, bus_y, full_cluster=False):
         _draw_trafo(o, x, f)
         return
     if full_cluster:
-        o.append(_full_cluster(x, f))
+        o.append(_full_cluster(x, f, project))
     else:
         o.append(_compact_cluster(x, f))
 
@@ -480,7 +506,7 @@ def _feeder_page(project, sheet_no, page_ids, golden=False, total_pages=1):
         o.append(T(116 if (measured and sheet_no == 5) else 115, 123.5, f"FROM SHEET-{prev}", 9.2))
         o.append(L(143.0, bus_y, 143.0, bus_y - 14, 1.0))
     lab_x = 156.0 if first else (221.0 if (measured and sheet_no == 5) else 249.0)
-    o.append(T(lab_x, 131.5 if first else 132.0, BUS_TEXT, 9.6))
+    o.append(T(lab_x, 131.5 if first else 132.0, _bus_text(project), 9.6))
     if not last:
         nxt = sheet_no + 1
         o.append(SY.cable_arrow(1528.0, bus_y, 9.0, "right"))
@@ -490,7 +516,7 @@ def _feeder_page(project, sheet_no, page_ids, golden=False, total_pages=1):
         f = _find(project, tag)
         if f:
             full = (i == 0 and bool(f.get("isIncomer")) and f.get("type") != "CT")
-            _draw_drop(o, x, f, bus_y, full_cluster=full)
+            _draw_drop(o, x, f, bus_y, full_cluster=full, project=project)
     # ---------------- summary table
     _summary_table(o, table, page_ids, project)
     return "".join(o)

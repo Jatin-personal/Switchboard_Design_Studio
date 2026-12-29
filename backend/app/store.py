@@ -318,6 +318,26 @@ def _apply_answer_to_model(project, q, value):
         cfg = "25 × 3 mm Cu minimum" if value == "25x3" else "5 × 5 mm Cu"
         m["busbars"]["aux"]["configuration"] = cfg
         _update_param(project, "auxBusbar", cfg, qid)
+    elif key == "mainBusbar":
+        v = str(value).strip()
+        mb = m.setdefault("busbars", {}).setdefault("main", {})
+        mb["configuration"] = v
+        up = v.upper()
+        if "ALUM" in up or re.search(r"\bAL\b", up):
+            mb["material"] = "Aluminium"
+        elif "COPPER" in up or re.search(r"\bCU\b", up):
+            mb["material"] = "Copper"
+        _update_param(project, "mainBusbar", v, qid)
+    elif key == "earthBusbar":
+        v = str(value).strip()
+        eb = m.setdefault("busbars", {}).setdefault("earth", {})
+        eb["configuration"] = v
+        up = v.upper()
+        if "ALUM" in up or re.search(r"\bAL\b", up):
+            eb["material"] = "Aluminium"
+        elif "COPPER" in up or re.search(r"\bCU\b", up):
+            eb["material"] = "Copper"
+        _update_param(project, "earthBusbar", v, qid)
     elif key == "auxSource":
         if value == "incomer_line":
             m["auxSupply"]["source"] = "Incomer line side through control transformers (Q-08) — SLD to be revised"

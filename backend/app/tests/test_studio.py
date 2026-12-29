@@ -805,3 +805,128 @@ def test_mcp_feedback_and_studio_memory(isolated):
     res = mcp_server.handle({"jsonrpc": "2.0", "id": 21, "method": "tools/call", "params": {"name": "studio_memory", "arguments": {}}})
     mem = res["result"]["structuredContent"]
     assert mem["summary"]["lessons"] >= 6 and mem["summary"]["feedbackOpen"] == 1 and any(l["id"] == "IT-02" for l in mem["lessons"])
+
+
+def _etp_requirement_and_load_list():
+    """A fresh requirement document + load-list workbook (blank cells included) for the ETP MCC panel."""
+    import openpyxl
+    req = """ETP MCC PANEL - TECHNICAL REQUIREMENT
+1.01 Rated operational voltage: 415 V, 3-phase, 3-wire, 50 Hz.
+1.02 System fault level: 50 kA for 1 s.
+1.03 Incoming transformer: 1600 kVA. Transformer impedance to be confirmed by utility.
+1.04 Design ambient temperature: 50 C, relative humidity 95 %, altitude 1000 m.
+1.05 Incomer breaker: 2500 A ACB, 3-pole, draw-out.
+2.02 Degree of protection: IP54 up to 1600 A and IP42 above 1600 A.
+2.03 Form of separation: Form 4b. Internal arc: 65 kA, 300 ms.
+3.01 Main busbar: Aluminium 2 x 80 x 10 mm per phase, 2000 A.
+3.02 Earth busbar: Aluminium 1 x 50 x 10 mm.
+3.03 Auxiliary busbar: copper, minimum size to be confirmed by engineer."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+    ws.append(["", "ETP MCC Panel - Feeder Load List"])
+    ws.append(["Sl. No.", "Descrption", "KVA ", "Ampere", "Emegency Load(KVA)", "Minimum In -Panel nominal current",
+               "Feeder Type", "CT Rating", "Final feeder qty", "Cable Size (Sqmm)"])
+    for r in [
+        (1, "Incomer", "1600 KVA", "", "", "2500A", "ACB", "2500/5A", "1", "9R x 1C x 400 SQMM / PH Al"),
+        (2, "Chiller Plant", 520, 724, "", "1000A", "ACB", "1000/5A", "1", "4R x 3C x 300 SQMM Al (A) XLPE"),
+        (3, "Cooling Tower Pumps", 180, 251, "", "630A", "MCCB", "630/5A", "1", "3R x 3C x 300 SQMM Al (A) XLPE"),
+        (4, "Make-up Water Pumps", 90, 125, "", "250A", "MCCB", "250/5A", "1", "1R x 3C x 300 SQMM Al (A) XLPE"),
+        (5, "Air Handling Units", 240, 334, "", "630A", "MCCB", "630/5A", "1", "3R x 3C x 300 SQMM Al (A) XLPE"),
+        (6, "Chemical Dosing System", 45, 63, "", "250A", "MCCB", "250/5A", "1", "1R x 3C x 300 SQMM Al (A) XLPE"),
+        (7, "Lighting & Utility DB", 60, 83, "", "250A", "MCCB", "250/5A", "1", "1R x 3C x 300 SQMM Al (A) XLPE"),
+        (8, "Spare", "", "", "", "1000A", "ACB", "1000/5A", "1", "4R x 3C x 300 SQMM Al (A) XLPE"),
+        (9, "Spare", "", "", "", "630A", "MCCB", "630/5A", "1", "3R x 3C x 300 SQMM Al (A) XLPE"),
+        (10, "Spare", "", "", "", "250A", "MCCB", "250/5A", "2", "1R x 3C x 300 SQMM Al (A) XLPE"),
+    ]:
+        ws.append(list(r))
+    buf = io.BytesIO()
+    wb.save(buf)
+    return req, [{"name": "ETP_MCC_load_list.xlsx", "data": buf.getvalue()}]
+
+
+def test_new_requirement_end_to_end(isolated):
+    """A new requirement document + load list produces correct data and the full ST031 set."""
+    from app.engine import sheetbook as SB
+
+    req, files = _etp_requirement_and_load_list()
+    p = store.create_project("ETP MCC Panel", req, files)
+    m = p["model"]
+    # --- extraction: parameters, busbars, internal arc, questions
+    params = {x["key"]: x for x in p["parameters"]}
+    assert params["mainBusbar"]["value"] == "Aluminium 2 x 80 x 10" and params["mainBusbar"]["status"] == "found"
+    assert params["earthBusbar"]["value"] == "Aluminium 1 x 50 x 10"
+    assert params["transformerKva"]["value"] == 1600 and params["ambient"]["value"] == 50
+    assert params["internalArc"]["value"] == "65 kA / 300 ms"
+    assert m["busbars"]["main"]["material"] == "Aluminium" and "80" in m["busbars"]["main"]["configuration"]
+    assert m["busbars"]["earth"]["material"] == "Aluminium"
+    assert m["ratings"]["ambientSpecC"] == 50 and m["ratings"]["internalArcKA"] == 65 and m["ratings"]["internalArcMs"] == 300
+    qkeys = {q["key"]: q for q in p["questions"]}
+    assert set(qkeys) == {"transformerImpedance", "auxBusbar", "shippingSections", "governingFeederList"}
+    assert "mainBusbar" not in qkeys          # answered by the requirement itself
+    # --- load list: every row parsed with its own rating / breaker / CT / cable / quantity
+    feeders = [f for f in m["feeders"] if f["type"] != "EMPTY"]
+    assert len(feeders) == 11                 # incomer + 6 loaded + 4 spares (one spare row has qty 2)
+    inc = feeders[0]
+    assert inc["isIncomer"] and inc["ratingA"] == 2500 and inc["type"] == "ACB"
+    assert inc["cable"] == "9R x 1C x 400 mm² per phase Al"
+    by_tag = {f["id"]: f for f in feeders}
+    assert by_tag["2F1"]["type"] == "ACB" and by_tag["2F1"]["ratingA"] == 1000 and by_tag["2F1"]["compCode"] == "1016"
+    assert by_tag["3F1"]["type"] == "MCCB" and by_tag["3F1"]["ratingA"] == 630 and by_tag["3F1"]["compCode"] == "6011"
+    assert by_tag["3F2"]["type"] == "MCCB" and by_tag["3F2"]["ratingA"] == 250 and by_tag["3F2"]["compCode"] == "6013"
+    assert by_tag["2F1"]["cable"] == "4R x 3C x 300 mm² Al (A) XLPE"
+    spares = [f for f in feeders if f.get("spare")]
+    assert [ (f["type"], f["ratingA"]) for f in spares ] == [("ACB", 1000), ("MCCB", 630), ("MCCB", 250), ("MCCB", 250)]
+    assert all(f["description"] not in ("Spare", "", None) or f.get("spare") for f in feeders)
+    # --- standard drawing set computed for this board: 1 + 2 GA pages + 7 DL + 2 NP + 2 + 3 SLD pages
+    meta = SB.meta(p)
+    assert [s["series"] for s in meta] == ["ga"] * 3 + ["dl"] * 7 + ["np", "nplist"] + ["sld"] * 5
+    assert len(meta) == 17
+    ga2 = SB.render_svg(p, "ga", 2)
+    ga3 = SB.render_svg(p, "ga", 3)
+    titles = {s["id"]: s["title"] for s in meta}
+    assert titles["ga-2"].endswith("Panels 1F–5F") and titles["ga-3"].endswith("Panels 6F–6F")
+    for tok in ("1F1", "2F1", "3F1", "3F2", "4F1", "5F1", "2X80X10 AL", "1X50X10 AL", "CABLE OPENING", "1M = 80mm", "3960"):
+        assert tok in ga2, tok
+    for tok in ("6F1", "6F2", "6F3", "6011", "6013", "4590", "3960", "630"):
+        assert tok in ga3, tok
+    sld3 = SB.render_svg(p, "sld", 3)
+    assert "415V AC ,2500A, 3PH,3W,50HZ,50KA FOR 1 SEC,AL" in sld3
+    assert "3:2500/5A" in sld3 and "T4–T6" in sld3 and "415/√3 / 110/√3 V" in sld3
+    assert "9R x 1C x 400" in sld3 and "Chiller Plant" in sld3
+    sld5 = SB.render_svg(p, "sld", 5)
+    assert "5F1" in sld5 and "6F3" in sld5 and "3R x 3C x 300" in sld5
+    npl = SB.render_svg(p, "nplist", 1)
+    assert npl.count("TYPE-B(FDR NP)") == 11 and "Cooling Tower Pumps" in npl and "9R x 1C x 400" in npl
+    # PDF and DXF carry the project's own sheets
+    body, media, fn = store.export_document(p["meta"]["id"], "drawings-pdf", "draft")
+    import fitz
+    assert fitz.open("pdf", body).page_count == 17
+    dxf = store.export_document(p["meta"]["id"], "ga-dxf", "draft")[0].decode("utf-8")
+    assert "1F1" in dxf and "6F3" in dxf
+
+
+def test_new_requirement_answers_improve_the_next_project(isolated):
+    """Answering the ETP questions and issuing the same requirement again: the two house answers carry forward,
+    the project-specific question stays open, and the next board starts further along."""
+    req, files = _etp_requirement_and_load_list()
+    p1 = store.create_project("ETP MCC Panel", req, files)
+    q1 = {q["key"]: q["id"] for q in p1["questions"]}
+    store.answer_question(p1["meta"]["id"], q1["transformerImpedance"], 6.25, by="A. Engineer", note="Factory Z_T")
+    store.answer_question(p1["meta"]["id"], q1["auxBusbar"], "25x3", by="A. Engineer")
+    store.answer_question(p1["meta"]["id"], q1["governingFeederList"], "loadlist", by="A. Engineer")
+    v1 = V.build_view(store.get_project(p1["meta"]["id"]))
+    assert v1["readiness"]["blockingOpen"] == 0 and v1["readiness"]["answered"] == 3
+    p2 = store.create_project("ETP MCC Panel Phase 2", req, files)
+    q2 = {q["key"]: q for q in p2["questions"]}
+    assert q2["transformerImpedance"]["status"] == "resolved" and q2["transformerImpedance"]["answer"] == 6.25
+    assert q2["transformerImpedance"].get("learned") is True and "ETP MCC Panel" in q2["transformerImpedance"]["learnedFrom"]
+    assert q2["auxBusbar"]["answer"] == "25x3" and q2["auxBusbar"].get("learned") is True
+    assert q2["governingFeederList"]["status"] == "open"      # project-specific: never auto-carried
+    assert set(p2["meta"]["learnedAnswers"]) == {"Q-01", "Q-02"}
+    assert next(x for x in p2["parameters"] if x["key"] == "transformerImpedance")["value"] == 6.25
+    # the carried answers already feed the view: fault-level check passes before any click on the new project
+    v2 = V.build_view(p2)
+    chk1 = next(c for c in v2["checks"] if c["id"] == "CHK-01")
+    assert chk1["status"] == "pass"
+    assert v2["readiness"]["blockingOpen"] == 1               # only the governing feeder list remains

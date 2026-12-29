@@ -107,7 +107,7 @@ backend/
     seed_data/          pcc2.json (curated demo), compliance_base.json (parsed 99-row matrix),
                         drawing_standard.json (ST031 set, sheet areas, door schedule, pages, legend wording),
                         knowledge.json (seeded lessons from iterations)
-    tests/test_studio.py  28 pytest tests
+    tests/test_studio.py  30 pytest tests
 docs/                   DRAWING_STANDARD.md (19-sheet drawing standard), SYMBOL_LIBRARY.md (symbol catalogue),
                         KNOWLEDGE.md (lessons, learned answers, review feedback)
   data/projects/        local dev project JSON + baseline (gitignored)
