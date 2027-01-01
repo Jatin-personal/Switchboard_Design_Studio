@@ -724,36 +724,48 @@ function LeversAndOutputs({ data, act, pid, by }: { data: FullPayload; act: Act;
               <div className="grow">
                 <div style={{ fontWeight: 700, fontSize: 13 }}>Incomer derating</div>
                 <div className="small muted">
-                  {fmt(d.ratedA)} A × k_amb {d.ambientFactor} × k_alt {d.altitudeFactor} = {fmt(d.effectiveA)} A effective at {d.ambientC} °C, {fmt(view.levers.altitudeM)} m; load {fmt(d.loadA)} A ({view.levers.loadingPct} %)
+                  {d
+                    ? <>{fmt(d.ratedA)} A × k_amb {d.ambientFactor} × k_alt {d.altitudeFactor} = {fmt(d.effectiveA)} A effective at {d.ambientC} °C, {fmt(view.levers.altitudeM)} m; load {fmt(d.loadA)} A ({view.levers.loadingPct} %)</>
+                    : 'TBC — the transformer rating and incomer rating are not yet known, so the derating check cannot be calculated.'}
                 </div>
               </div>
               <div className="right">
                 <ClaimLabel claim="Derating check" />
-                <div className="mono" style={{ fontWeight: 800, fontSize: 16, marginTop: 3, color: d.pass ? 'var(--green)' : 'var(--red)' }}>{d.pass ? 'PASS' : 'FAIL'} · {d.marginPct > 0 ? '+' : ''}{d.marginPct}%</div>
+                {d
+                  ? <div className="mono" style={{ fontWeight: 800, fontSize: 16, marginTop: 3, color: d.pass ? 'var(--green)' : 'var(--red)' }}>{d.pass ? 'PASS' : 'FAIL'} · {d.marginPct > 0 ? '+' : ''}{d.marginPct}%</div>
+                  : <div className="mono" style={{ fontWeight: 800, fontSize: 16, marginTop: 3, color: 'var(--muted)' }}>TBC</div>}
               </div>
             </div>
             <div className="row top" style={{ gap: 10, borderTop: '1px dashed var(--line-2)', paddingTop: 10 }}>
               <div className="grow">
                 <div style={{ fontWeight: 700, fontSize: 13 }}>Arc-flash screening (box model)</div>
                 <div className="small muted">
-                  {arc.boltedKA} kA bolted → {arc.arcingKA} kA arcing at {arc.voltageV} V, {arc.clearingS} s, {arc.distanceMm} mm. {arc.ppe}. Basis: {arc.basis}.
+                  {arc
+                    ? <>{arc.boltedKA} kA bolted → {arc.arcingKA} kA arcing at {arc.voltageV} V, {arc.clearingS} s, {arc.distanceMm} mm. {arc.ppe}. Basis: {arc.basis}.</>
+                    : 'TBC — awaiting the fault level and enclosure data.'}
                 </div>
               </div>
               <div className="right">
                 <ClaimLabel claim="Safety estimate" />
-                <div className="mono" style={{ fontWeight: 800, fontSize: 16, marginTop: 3, color: arc.incidentCalcm2 >= 8 ? 'var(--amber)' : 'var(--green)' }}>{fmt(arc.incidentCalcm2, 1)} cal/cm²</div>
+                {arc
+                  ? <div className="mono" style={{ fontWeight: 800, fontSize: 16, marginTop: 3, color: arc.incidentCalcm2 >= 8 ? 'var(--amber)' : 'var(--green)' }}>{fmt(arc.incidentCalcm2, 1)} cal/cm²</div>
+                  : <div className="mono" style={{ fontWeight: 800, fontSize: 16, marginTop: 3, color: 'var(--muted)' }}>TBC</div>}
               </div>
             </div>
             <div className="row top" style={{ gap: 10, borderTop: '1px dashed var(--line-2)', paddingTop: 10 }}>
               <div className="grow">
                 <div style={{ fontWeight: 700, fontSize: 13 }}>Enclosure temperature rise</div>
                 <div className="small muted">
-                  {fmt(tr.lossesW)} W internal losses over {tr.areaM2} m² at U = {tr.uWm2K} W/m²K → ΔT ≈ {tr.deltaTK} K ({tr.powerW_m2} W/m²)
+                  {tr
+                    ? <>{fmt(tr.lossesW)} W internal losses over {tr.areaM2} m² at U = {tr.uWm2K} W/m²K → ΔT ≈ {tr.deltaTK} K ({tr.powerW_m2} W/m²)</>
+                    : 'TBC — awaiting enclosure dimensions and losses.'}
                 </div>
               </div>
               <div className="right">
                 <ClaimLabel claim="Design estimate only" />
-                <div className="mono" style={{ fontWeight: 800, fontSize: 16, marginTop: 3 }}>+{tr.deltaTK} K</div>
+                {tr
+                  ? <div className="mono" style={{ fontWeight: 800, fontSize: 16, marginTop: 3 }}>+{tr.deltaTK} K</div>
+                  : <div className="mono" style={{ fontWeight: 800, fontSize: 16, marginTop: 3, color: 'var(--muted)' }}>TBC</div>}
               </div>
             </div>
           </div>
