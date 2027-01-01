@@ -930,3 +930,21 @@ def test_new_requirement_answers_improve_the_next_project(isolated):
     chk1 = next(c for c in v2["checks"] if c["id"] == "CHK-01")
     assert chk1["status"] == "pass"
     assert v2["readiness"]["blockingOpen"] == 1               # only the governing feeder list remains
+
+
+def test_door_layout_uses_question_key_not_fixed_qid(isolated):
+    """A project whose Q-06 is another question (e.g. aux busbar = '25x3') must still lay out doors."""
+    from app.engine import drawings as DR
+    p = store.create_project("Question id shift", "A panel.", [])
+    p["questions"] = [{"id": "Q-06", "key": "auxBusbar", "question": "Aux busbar", "status": "open"},
+                      {"id": "Q-09", "key": "operatingHeightMm", "question": "Operating height", "status": "open"}]
+    p["answers"] = {"Q-06": {"value": "25x3"}, "Q-09": {"value": 1800}}
+    store.save(p)
+    layout = DR.door_layouts(store.get_project(p["meta"]["id"]), {})
+    assert layout["operatingHeightMaxMm"] == 1800
+    p["answers"].pop("Q-09")
+    store.save(p)
+    layout = DR.door_layouts(store.get_project(p["meta"]["id"]), {})
+    assert layout["operatingHeightMaxMm"] == 1900
+    scene = DR.scene_data(store.get_project(p["meta"]["id"]), V.build_view(store.get_project(p["meta"]["id"])))
+    assert scene["panels"]

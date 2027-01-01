@@ -102,11 +102,20 @@ def _cluster(f):
     return 0, devs
 
 
+def _answer_by_key(project, key):
+    q = next((x for x in project.get("questions", []) if x.get("key") == key), None)
+    return answer_value(project, q["id"]) if q else None
+
+
 def door_layouts(project, view):
     """Per-panel door device layout in mm coordinates from each panel's bottom-left corner."""
     m = project["model"]
     Hmm = m["construction"]["heightMm"]
-    max_op = float(answer_value(project, "Q-06") or 1900)
+    raw_op = _answer_by_key(project, "operatingHeightMm")
+    try:
+        max_op = float(raw_op) if raw_op not in (None, "") else 1900.0
+    except (TypeError, ValueError):
+        max_op = 1900.0
     panels = []
     for p in m["panels"]:
         feeders = [f for f in m["feeders"] if f["panelId"] == p["id"]]
